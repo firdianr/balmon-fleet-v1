@@ -57,50 +57,60 @@ class DashboardController extends Controller
             ];
 
             try {
-                $waHost = rtrim(config('services.wa_gateway.host', 'http://localhost'), '/');
-                $waPort = config('services.wa_gateway.port', '3000');
+                $waHost    = rtrim(config('services.wa_gateway.host', 'http://localhost'), '/');
+                $waPort    = config('services.wa_gateway.port', '3000');
+                $waSession = config('services.wa_gateway.session', 'balmon-fleet');
+                $waApiKey  = config('services.wa_gateway.api_key');
+
+                $httpClient = Http::timeout(2);
+                if ($waApiKey) {
+                    $httpClient = $httpClient->withHeaders(['X-Api-Key' => $waApiKey]);
+                }
 
                 // Timeout 2 detik agar dashboard tetap cepat meski Docker mati
-                $response = Http::timeout(2)->get("{$waHost}:{$waPort}/status");
+                $response = $httpClient->get("{$waHost}:{$waPort}/api/sessions/{$waSession}");
 
                 if ($response->successful()) {
-                    $data = $response->json();
-                    $state = $data['state'] ?? 'unknown';
-                    $pendingCount = (int) ($data['pending_messages'] ?? 0);
-                    $queueText    = $pendingCount > 0 ? " ({$pendingCount} pesan tertunda)" : '';
+                    $data   = $response->json();
+                    $status = $data['status'] ?? 'STOPPED';
 
-                    if (!empty($data['connected']) && $state === 'open') {
+                    if ($status === 'WORKING') {
                         $waConnected = true;
+                        $waName      = $data['me']['pushName'] ?? ($data['me']['id'] ?? 'Aktif');
                         $waStatusDetail = [
-                            'connected' => true,
-                            'state'     => 'open',
-                            'pending_messages' => $pendingCount,
-                            'message'   => 'Terhubung (' . ($data['user']['name'] ?? 'Aktif') . ')' . $queueText,
-                            'user'      => $data['user'] ?? null,
+                            'connected'        => true,
+                            'state'            => 'open',
+                            'pending_messages' => 0,
+                            'message'          => "Terhubung ({$waName})",
+                            'user'             => $data['me'] ?? null,
                         ];
-                    } elseif ($state === 'qr') {
+                    } elseif ($status === 'SCAN_QR_CODE') {
                         $waStatusDetail = [
-                            'connected' => false,
-                            'state'     => 'qr',
-                            'pending_messages' => $pendingCount,
-                            'message'   => 'Menunggu Scan QR Code di Terminal Docker',
-                            'user'      => null,
+                            'connected'        => false,
+                            'state'            => 'qr',
+                            'pending_messages' => 0,
+                            'message'          => 'Menunggu Scan QR Code di Dashboard WAHA (port ' . $waPort . ')',
+                            'user'             => null,
                         ];
-                    } elseif ($state === 'connecting' || $state === 'starting') {
+                    } elseif ($status === 'STARTING') {
                         $waStatusDetail = [
-                            'connected' => false,
-                            'state'     => $state,
-                            'pending_messages' => $pendingCount,
-                            'message'   => 'Sedang mencoba menghubungkan ke server WhatsApp...',
-                            'user'      => null,
+                            'connected'        => false,
+                            'state'            => 'connecting',
+                            'pending_messages' => 0,
+                            'message'          => 'Sedang memulai sesi WhatsApp...',
+                            'user'             => null,
                         ];
                     } else {
+                        if (in_array($status, ['FAILED', 'STOPPED'])) {
+                            $httpClient->post("{$waHost}:{$waPort}/api/sessions/{$waSession}/restart");
+                        }
+
                         $waStatusDetail = [
-                            'connected' => false,
-                            'state'     => $state,
-                            'pending_messages' => $pendingCount,
-                            'message'   => 'Sesi WhatsApp terputus (Logged Out / Closed)',
-                            'user'      => null,
+                            'connected'        => false,
+                            'state'            => 'close',
+                            'pending_messages' => 0,
+                            'message'          => "Sesi WhatsApp terhenti ({$status}) - Memulai ulang otomatis...",
+                            'user'             => null,
                         ];
                     }
                 } else {

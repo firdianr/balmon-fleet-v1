@@ -41,8 +41,10 @@ return [
     ],
 
     'wa_gateway' => [
-        'host' => env('WA_GATEWAY_HOST', 'http://localhost'),
-        'port' => env('WA_GATEWAY_PORT', '3000'),
+        'host'    => env('WA_GATEWAY_HOST', 'http://localhost'),
+        'port'    => env('WA_GATEWAY_PORT', '3000'),
+        'session' => env('WA_GATEWAY_SESSION', 'balmon-fleet'),
+        'api_key' => env('WA_GATEWAY_API_KEY'),
     ],
 
 ];
