@@ -12,12 +12,14 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'slug', 'email', 'nip', 'password', 'role', 'phone', 'pangkat', 'jabatan', 'department'])]
+#[Fillable(['name', 'slug', 'email', 'nip', 'password', 'role', 'is_active', 'phone', 'pangkat', 'jabatan', 'department', 'profile_photo'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    protected $appends = ['profile_photo_url'];
 
     /**
      * Get the attributes that should be cast.
@@ -29,6 +31,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_active' => 'boolean',
         ];
     }
 
@@ -143,5 +146,42 @@ class User extends Authenticatable
     public function attendances()
     {
         return $this->hasMany(DriverAttendance::class, 'user_id');
+    }
+
+    /**
+     * URL foto profil pengguna (atau avatar inisial otomatis jika belum ada foto).
+     */
+    public function getProfilePhotoUrlAttribute(): string
+    {
+        if ($this->slug && $this->profile_photo && \Illuminate\Support\Facades\Storage::disk('local')->exists($this->profile_photo)) {
+            return route('users.photo', [
+                'user' => $this->slug,
+                'v'    => $this->updated_at?->timestamp,
+            ]);
+        }
+
+        $initials = collect(explode(' ', trim($this->name)))
+            ->filter()
+            ->take(2)
+            ->map(fn ($word) => mb_strtoupper(mb_substr($word, 0, 1)))
+            ->implode('');
+
+        return 'https://ui-avatars.com/api/?name=' . urlencode($initials ?: 'U') . '&color=1D4ED8&background=DBEAFE&bold=true';
+    }
+
+    /**
+     * Cek apakah akun pengguna dalam status aktif.
+     */
+    public function isActive(): bool
+    {
+        return (bool) $this->is_active;
+    }
+
+    /**
+     * Scope query untuk mengambil hanya pengguna aktif.
+     */
+    public function scopeActive($query)
+    {
+        return $query->where('is_active', true);
     }
 }

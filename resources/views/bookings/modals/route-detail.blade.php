@@ -94,15 +94,29 @@
                         <span>Kontak Tim / Penumpang</span>
                     </span>
                     
-                    <div class="p-3 bg-white border border-gray-200 rounded-xl flex items-center justify-between">
-                        <div>
-                            <p class="font-bold text-gray-900" x-text="routeBookingDetail.user?.name || '-'"></p>
-                            <p class="text-[11px] text-gray-500">Pemohon Utama (Penanggung Jawab)</p>
+                    <div class="p-3 bg-white border border-gray-200 rounded-xl flex items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5 min-w-0"
+                            x-data="{ imgError: false }"
+                            x-effect="routeBookingDetail; imgError = false">
+                            <template x-if="routeBookingDetail.user?.profile_photo && !imgError">
+                                <img :src="routeBookingDetail.user.profile_photo_url"
+                                    :alt="routeBookingDetail.user.name"
+                                    x-on:error="imgError = true"
+                                    class="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0">
+                            </template>
+                            <template x-if="!routeBookingDetail.user?.profile_photo || imgError">
+                                <div class="w-9 h-9 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0"
+                                    x-text="(routeBookingDetail.user?.name || 'U').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                </div>
+                            </template>
+                            <div class="min-w-0">
+                                <p class="font-bold text-gray-900 truncate" x-text="routeBookingDetail.user?.name || '-'"></p>
+                                <p class="text-[11px] text-gray-500">Pemohon Utama (Penanggung Jawab)</p>
+                            </div>
                         </div>
                         <template x-if="routeBookingDetail.user?.phone">
                             <a :href="getWaUrl(routeBookingDetail.user.phone)" target="_blank" 
-                            class="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg transition flex items-center gap-1 text-[11px]">
-                                <!-- Icon Message/Chat Emerald -->
+                            class="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg transition flex items-center gap-1 text-[11px] shrink-0">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-emerald-600 stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                                 </svg>

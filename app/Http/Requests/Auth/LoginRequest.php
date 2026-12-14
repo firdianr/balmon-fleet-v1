@@ -66,6 +66,16 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        // Tolak login jika akun dinonaktifkan oleh Administrator
+        if (! Auth::user()->is_active) {
+            Auth::logout();
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages([
+                'login' => 'Akun Anda sedang dinonaktifkan. Silakan hubungi Administrator.',
+            ]);
+        }
+
         RateLimiter::clear($this->throttleKey());
     }
 

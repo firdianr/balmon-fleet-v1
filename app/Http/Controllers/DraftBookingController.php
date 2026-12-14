@@ -17,21 +17,55 @@ class DraftBookingController extends Controller
     /**
      * Menampilkan daftar draft permohonan armada (Layer 1).
      */
-    public function index()
+    public function index(Request $request)
     {
         /** @var User $user */
         $user = Auth::user();
 
-        $drafts = DraftBooking::with(['user', 'vehicle', 'driver', 'reviewer', 'booking'])
-            // Jika bukan Admin (app/lap) atau Approver, filter hanya untuk Pemohon ATAU Driver yang ditunjuk
+        $baseQuery = DraftBooking::query()
             ->when(!in_array($user->role, ['admin_app', 'admin_lap', 'approver']), function ($query) use ($user) {
                 $query->where(function ($q) use ($user) {
                     $q->where('user_id', $user->id)
                       ->orWhere('driver_id', $user->id);
                 });
+            });
+
+        // Hitung ringkasan per status untuk kartu filter
+        $statusCounts = [
+            'all'       => (clone $baseQuery)->count(),
+            'draft'     => (clone $baseQuery)->where('status', 'draft')->count(),
+            'approved'  => (clone $baseQuery)->where('status', 'approved')->count(),
+            'converted' => (clone $baseQuery)->where('status', 'converted')->count(),
+            'rejected'  => (clone $baseQuery)->where('status', 'rejected')->count(),
+        ];
+
+        $statusFilter = $request->query('status', 'all');
+        $search       = trim((string) $request->query('search', ''));
+
+        $drafts = (clone $baseQuery)
+            ->with(['user', 'vehicle', 'driver', 'reviewer', 'booking'])
+            ->when(in_array($statusFilter, ['draft', 'approved', 'converted', 'rejected']), function ($query) use ($statusFilter) {
+                $query->where('status', $statusFilter);
+            })
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->whereHas('user', function ($uq) use ($search) {
+                        $uq->where('name', 'like', "%{$search}%")
+                           ->orWhere('nip', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('driver', function ($dq) use ($search) {
+                        $dq->where('name', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('vehicle', function ($vq) use ($search) {
+                        $vq->where('brand', 'like', "%{$search}%")
+                           ->orWhere('model', 'like', "%{$search}%")
+                           ->orWhere('plate_number', 'like', "%{$search}%");
+                    });
+                });
             })
             ->latest()
-            ->paginate(10);
+            ->paginate(10)
+            ->withQueryString();
 
         // Master data kendaraan dan driver untuk modal review Admin Lapangan
         $vehicles = Vehicle::where('status', '!=', 'maintenance')
@@ -39,14 +73,15 @@ class DraftBookingController extends Controller
             ->get();
 
         $drivers = User::where('role', 'driver')
+            ->where('is_active', true)
             ->orderBy('name', 'asc')
-            ->get();
+            ->get(['id', 'name', 'nip', 'phone', 'slug', 'role', 'profile_photo', 'updated_at']);
 
         $attendances = DriverAttendance::where('process_status', 'approved')
             ->where('end_date', '>=', Carbon::today())
-            ->get(['id', 'user_id', 'start_date', 'end_date', 'status']); // Select kolom yang dibutuhkan saja
+            ->get(['id', 'user_id', 'start_date', 'end_date', 'status']);
         
-        $activeBookings = Booking::whereIn('status', ['waiting', 'approved','trip_started', 'on_trip', 'trip_completed', 'returned', 'checked'])
+        $activeBookings = Booking::whereIn('status', ['waiting', 'approved', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked'])
             ->whereNotNull('vehicle_id')
             ->select('id', 'vehicle_id', 'driver_id', 'start_date', 'end_date')
             ->get()
@@ -60,7 +95,16 @@ class DraftBookingController extends Controller
                 ];
             });
 
-        return view('draft_bookings.index', compact('drafts', 'vehicles', 'drivers', 'attendances', 'activeBookings'));
+        return view('draft_bookings.index', compact(
+            'drafts',
+            'vehicles',
+            'drivers',
+            'attendances',
+            'activeBookings',
+            'statusCounts',
+            'statusFilter',
+            'search'
+        ));
     }
 
     /**
@@ -74,8 +118,9 @@ class DraftBookingController extends Controller
             ->get();
 
         $drivers = User::where('role', 'driver')
+            ->where('is_active', true)
             ->orderBy('name', 'asc')
-            ->get();
+            ->get(['id', 'name', 'nip', 'phone', 'slug', 'role', 'profile_photo', 'updated_at']);
 
         return view('draft_bookings.create', compact('vehicles', 'drivers'));
     }
@@ -154,8 +199,9 @@ class DraftBookingController extends Controller
             ->get();
 
         $drivers = User::where('role', 'driver')
+            ->where('is_active', true)
             ->orderBy('name', 'asc')
-            ->get();
+            ->get(['id', 'name', 'nip', 'phone', 'slug', 'role', 'profile_photo', 'updated_at']);
 
         return view('draft_bookings.edit', compact('draftBooking', 'vehicles', 'drivers'));
     }

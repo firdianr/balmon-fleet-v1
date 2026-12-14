@@ -11,6 +11,9 @@ window.SignaturePad = SignaturePad;
 window.Alpine = Alpine;
 Alpine.start();
 
+import Chart from 'chart.js/auto';
+window.Chart = Chart;
+
 // Inisialisasi Flatpickr Bahasa Indonesia
 flatpickr.localize(Indonesian);
 

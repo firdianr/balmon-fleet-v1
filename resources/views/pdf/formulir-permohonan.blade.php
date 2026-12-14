@@ -4,27 +4,50 @@
     <meta charset="UTF-8">
     <title>Formulir Permohonan Peminjaman Kendaraan Dinas</title>
     <style>
-        @page { margin: 1.5cm 2cm 1.5cm 2cm; }
-        body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; line-height: 1.35; color: #000; }
-        .header-table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+        @page { margin: 1.1cm 1.8cm 1.1cm 1.8cm; }
+        body {
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 10.5pt;
+            line-height: 1.28;
+            color: #000;
+            margin: 0;
+            padding: 0;
+        }
+        .header-table { width: 100%; border-collapse: collapse; margin-bottom: 3px; }
         .header-table td { vertical-align: middle; }
-        .logo-container { width: 20%; text-align: left; }
-        .logo-img { height: 90px; width: auto; }
-        .header-text { width: 80%; text-align: left; padding-left: 5px; }
-        .header-text h3 { font-size: 12pt; margin: 0; font-weight: bold; color: #000; text-transform: uppercase; line-height: 1.2; }
-        .header-text h2 { font-size: 13.5pt; margin: 0; font-weight: bold; color: #000; text-transform: uppercase; line-height: 1.2; }
-        .header-text h1 { font-size: 16pt; margin: 0; font-weight: bold; color: #000; text-transform: uppercase; line-height: 1.2; }
-        .header-text p { font-size: 6pt; margin: 3px 0 0 0; color: #000; font-weight: normal; line-height: 1.2; }
-        .header-line { border: none; border-top: 2.5px solid #000; margin-top: 2px; margin-bottom: 18px; }
-        .title { text-align: center; font-weight: bold; font-size: 11pt; text-transform: uppercase; margin-top: 10px; margin-bottom: 20px; }
-        .content-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-        .content-table td { padding: 3px 0; vertical-align: top; }
-        .content-table td.label { width: 32%; }
+        .logo-container { width: 16%; text-align: left; }
+        .logo-img { height: 72px; width: auto; }
+        .header-text { width: 84%; text-align: left; padding-left: 6px; }
+        .header-text h1 { font-size: 14.5pt; margin: 0; font-weight: bold; color: #000; text-transform: uppercase; line-height: 1.15; }
+        .header-text h2 { font-size: 12pt; margin: 1px 0 0 0; font-weight: bold; color: #000; text-transform: uppercase; line-height: 1.15; }
+        .header-text h3 { font-size: 10.5pt; margin: 1px 0 0 0; font-weight: bold; color: #000; text-transform: uppercase; line-height: 1.15; }
+        .header-text p { font-size: 6.5pt; margin: 2px 0 0 0; color: #000; font-weight: normal; line-height: 1.2; }
+        .header-line { border: none; border-top: 2px solid #000; margin-top: 2px; margin-bottom: 10px; }
+
+        .title {
+            text-align: center;
+            font-weight: bold;
+            font-size: 10.5pt;
+            text-transform: uppercase;
+            line-height: 1.25;
+            margin-top: 4px;
+            margin-bottom: 12px;
+        }
+        .intro-text { margin: 5px 0; }
+        .content-table { width: 96%; border-collapse: collapse; margin: 0 0 8px 18px; }
+        .content-table td { padding: 2px 0; vertical-align: top; line-height: 1.25; }
+        .content-table td.label { width: 30%; }
         .content-table td.colon { width: 3%; text-align: center; }
-        .content-table td.value { width: 65%; font-weight: bold; }
-        .paragraph { text-align: justify; text-indent: 30px; margin-bottom: 12px; }
-        .ttd-table { width: 100%; margin-top: 25px; border-collapse: collapse; }
-        .ttd-table td { width: 50%; text-align: center; vertical-align: top; }
+        .content-table td.value { width: 67%; font-weight: bold; }
+
+        .paragraph {
+            text-align: justify;
+            text-indent: 28px;
+            margin: 6px 0 7px 0;
+            line-height: 1.28;
+        }
+        .ttd-table { width: 100%; margin-top: 12px; border-collapse: collapse; }
+        .ttd-table td { width: 50%; text-align: center; vertical-align: top; line-height: 1.25; }
     </style>
 </head>
 <body>
@@ -49,15 +72,14 @@
     <hr class="header-line">
 
     <div class="title">
-        FORMULIR PERMOHONAN PEMINJAMAN KENDARAAN<br>
-        DINAS OPERASIONAL/FUNGSIONAL<br>
+        FORMULIR PERMOHONAN PEMINJAMAN KENDARAAN DINAS OPERASIONAL/FUNGSIONAL<br>
         BALAI MONITOR SPEKTRUM FREKUENSI RADIO DAN INFRASTRUKTUR DIGITAL<br>
         KELAS I SEMARANG
     </div>
 
-    <p>Saya yang bertanda tangan di bawah ini:</p>
+    <p class="intro-text">Saya yang bertanda tangan di bawah ini:</p>
 
-    <table class="content-table" style="margin-left: 20px;">
+    <table class="content-table">
         <tr>
             <td class="label">Nama</td>
             <td class="colon">:</td>
@@ -80,14 +102,14 @@
         </tr>
     </table>
 
-    <p>Menyatakan akan meminjam kendaraan dinas operasional/fungsional berupa:</p>
+    <p class="intro-text">Menyatakan akan meminjam kendaraan dinas operasional/fungsional berupa:</p>
 
-    <table class="content-table" style="margin-left: 20px;">
+    <table class="content-table">
         <tr>
             <td class="label">Merek/Tipe Kendaraan</td>
             <td class="colon">:</td>
             <td class="value">
-                {{ $booking->vehicle ? ($booking->vehicle->brand . ' ' . $booking->vehicle->model) : 'Armada Operasional (Belum Di-Plot Admin)' }}
+                {{ $booking->vehicle ? ($booking->vehicle->brand . ' ' . $booking->vehicle->model) : 'Armada Operasional' }}
             </td>
         </tr>
         <tr>
@@ -136,12 +158,12 @@
         </tr>
         <tr>
             <td></td>
-            <td style="height: 75px; vertical-align: middle;">
+            <td style="height: 56px; vertical-align: middle;">
                 @if($pemohonSignature && $pemohonSignature->base64_image)
                     <img src="{{ $pemohonSignature->base64_image }}" 
-                        style="max-height: 70px; max-width: 180px; object-fit: contain; display: block; margin: 0 auto;">
+                        style="max-height: 52px; max-width: 165px; object-fit: contain; display: block; margin: 0 auto;">
                 @else
-                    <div style="height: 70px;"></div>
+                    <div style="height: 52px;"></div>
                 @endif
             </td>
         </tr>
@@ -153,6 +175,7 @@
             </td>
         </tr>
     </table>
-    @include('pdf.partials.audit-trail')
+
+    @include('pdf.partials.audit-trail', ['compact' => true])
 </body>
 </html>

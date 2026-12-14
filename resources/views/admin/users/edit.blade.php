@@ -26,6 +26,9 @@
 
     <div class="py-8" x-data="{ 
             showConfirmModal: false,
+            defaultPhotoUrl: @js($user->profile_photo_url),
+            hasExistingPhoto: @js((bool) $user->profile_photo),
+            photoPreview: @js($user->profile_photo_url),
             originalData: {
                 name: @js($user->name ?? ''),
                 nip: @js($user->nip ?? ''),
@@ -34,7 +37,8 @@
                 department: @js($user->department ?? ''),
                 email: @js($user->email ?? ''),
                 phone: @js($user->phone ?? ''),
-                role: @js($user->role ?? '')
+                role: @js($user->role ?? ''),
+                is_active: @js((bool) $user->is_active)
             },
             formData: {
                 name: @js(old('name', $user->name ?? '')),
@@ -45,7 +49,37 @@
                 email: @js(old('email', $user->email ?? '')),
                 phone: @js(old('phone', $user->phone ?? '')),
                 role: @js(old('role', $user->role ?? '')),
-                passwordChanged: false
+                is_active: @js((bool) old('is_active', $user->is_active)),
+                passwordChanged: false,
+                photoChanged: false,
+                removePhoto: false
+            },
+            handlePhotoChange(event) {
+                const file = event.target.files[0];
+                if (file) {
+                    this.photoPreview = URL.createObjectURL(file);
+                    this.formData.photoChanged = true;
+                    this.formData.removePhoto = false;
+                }
+            },
+            cancelNewPhoto() {
+                this.formData.photoChanged = false;
+                this.photoPreview = this.defaultPhotoUrl;
+                if (this.$refs.photoInput) {
+                    this.$refs.photoInput.value = '';
+                }
+            },
+            markRemovePhoto() {
+                this.formData.removePhoto = true;
+                this.formData.photoChanged = false;
+                if (this.$refs.photoInput) {
+                    this.$refs.photoInput.value = '';
+                }
+                this.photoPreview = 'https://ui-avatars.com/api/?name=' + encodeURIComponent((this.formData.name || 'U').substring(0, 2)) + '&color=1D4ED8&background=DBEAFE&bold=true';
+            },
+            undoRemovePhoto() {
+                this.formData.removePhoto = false;
+                this.photoPreview = this.defaultPhotoUrl;
             },
             getRoleLabel(role) {
                 const labels = {
@@ -89,6 +123,33 @@
                     }
                 });
 
+                if (Boolean(this.originalData.is_active) !== Boolean(this.formData.is_active)) {
+                    diff.push({
+                        key: 'is_active',
+                        label: 'Status Akun',
+                        oldVal: this.originalData.is_active ? 'Aktif' : 'Nonaktif',
+                        newVal: this.formData.is_active ? 'Aktif' : 'Nonaktif',
+                        isCleared: !this.formData.is_active
+                    });
+                }
+
+                if (this.formData.photoChanged) {
+                    diff.push({
+                        key: 'profile_photo',
+                        label: 'Foto Profil',
+                        oldVal: this.hasExistingPhoto ? 'Foto profil lama' : 'Avatar inisial',
+                        newVal: 'Foto profil baru diunggah'
+                    });
+                } else if (this.formData.removePhoto) {
+                    diff.push({
+                        key: 'profile_photo',
+                        label: 'Foto Profil',
+                        oldVal: 'Foto profil tersimpan',
+                        newVal: 'Dihapus (kembali ke avatar inisial)',
+                        isCleared: true
+                    });
+                }
+
                 if (this.formData.passwordChanged) {
                     diff.push({
                         key: 'password',
@@ -109,7 +170,7 @@
 
             {{-- KARTU FORMULIR EDIT USER --}}
             <div class="bg-white p-6 sm:p-8 rounded-xl border border-gray-200 shadow-sm">
-                <form x-ref="editUserForm" action="{{ route('admin_app.users.update', $user->slug) }}" method="POST" @submit.prevent="showConfirmModal = true" class="space-y-6">
+                <form x-ref="editUserForm" action="{{ route('admin_app.users.update', $user->slug) }}" method="POST" enctype="multipart/form-data" @submit.prevent="showConfirmModal = true" class="space-y-6">
                     @csrf
                     @method('PUT')
 
@@ -123,6 +184,42 @@
                             <span>Identitas & Data Kepegawaian</span>
                         </h3>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {{-- FOTO PROFIL --}}
+                            <div class="sm:col-span-2 p-4 bg-gray-50/80 border border-gray-200 rounded-xl flex flex-col sm:flex-row sm:items-center gap-4">
+                                <img :src="photoPreview" alt="{{ $user->name }}" class="w-16 h-16 rounded-full object-cover border-2 border-indigo-200 shadow-2xs shrink-0">
+
+                                <input type="hidden" name="remove_photo" :value="formData.removePhoto ? '1' : '0'">
+
+                                <div class="flex-1 space-y-1.5">
+                                    <label class="block text-sm font-bold text-gray-700">Foto Profil</label>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <label class="px-3.5 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold cursor-pointer shadow-2xs transition">
+                                            <span>Ganti Foto</span>
+                                            <input type="file" name="profile_photo" x-ref="photoInput" accept="image/jpeg,image/png,image/webp" class="hidden" @change="handlePhotoChange($event)">
+                                        </label>
+
+                                        <button type="button" x-show="formData.photoChanged" @click="cancelNewPhoto()" x-cloak
+                                                class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold transition">
+                                            Batal Ganti
+                                        </button>
+
+                                        <button type="button" x-show="hasExistingPhoto && !formData.removePhoto && !formData.photoChanged" @click="markRemovePhoto()" x-cloak
+                                                class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition">
+                                            Hapus Foto
+                                        </button>
+
+                                        <button type="button" x-show="formData.removePhoto" @click="undoRemovePhoto()" x-cloak
+                                                class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold transition">
+                                            Urungkan Hapus
+                                        </button>
+                                    </div>
+                                    <p class="text-[11px] text-gray-500">Format JPG, JPEG, PNG, atau WEBP (Maks. 2 MB).</p>
+                                    @error('profile_photo')
+                                        <p class="text-xs text-red-600 font-semibold">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                            </div>
+
                             {{-- NAMA LENGKAP --}}
                             <div class="sm:col-span-2">
                                 <label class="block text-sm font-bold text-gray-700">Nama Lengkap & Gelar <span class="text-red-500">*</span></label>
@@ -341,6 +438,33 @@
                                     <p class="mt-1 text-xs text-red-600 font-semibold">{{ $message }}</p>
                                 @enderror
                             </div>
+
+                            {{-- STATUS AKTIF AKUN --}}
+                            <div class="sm:col-span-2 pt-2">
+                                @if(Auth::id() !== $user->id)
+                                    <input type="hidden" name="is_active" value="0">
+                                @endif
+                                <label class="flex items-center justify-between p-3.5 rounded-xl border border-gray-200 transition {{ Auth::id() === $user->id ? 'bg-gray-100 opacity-75 cursor-not-allowed' : 'bg-gray-50/70 hover:bg-gray-50 cursor-pointer' }}">
+                                    <div>
+                                        <span class="block text-sm font-bold text-gray-800">Status Akun Aktif</span>
+                                        <span class="block text-xs text-gray-500">
+                                            {{ Auth::id() === $user->id ? 'Status akun Anda sendiri tidak dapat dinonaktifkan.' : 'Jika dinonaktifkan, pengguna tidak dapat masuk (login) ke dalam sistem.' }}
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center gap-2.5 shrink-0">
+                                        <span class="text-xs font-extrabold uppercase px-2 py-0.5 rounded-full border"
+                                              :class="formData.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'"
+                                              x-text="formData.is_active ? 'AKTIF' : 'NONAKTIF'"></span>
+                                        <input type="checkbox" name="is_active" value="1" x-model="formData.is_active"
+                                               @disabled(Auth::id() === $user->id)
+                                               class="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:cursor-not-allowed">
+                                    </div>
+                                </label>
+                                @error('is_active')
+                                    <p class="mt-1 text-xs text-red-600 font-semibold">{{ $message }}</p>
+                                @enderror
+                            </div>
+                            
                         </div>
                     </div>
 

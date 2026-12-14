@@ -20,10 +20,12 @@ return new class extends Migration
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->enum('role', ['admin_app', 'admin_lap', 'pegawai', 'driver', 'approver'])->default('pegawai');
+            $table->boolean('is_active')->default(true);
             $table->string('phone', 20)->nullable();
             $table->string('pangkat', 100)->nullable();
             $table->string('jabatan', 100)->nullable();
             $table->string('department', 200)->nullable();
+            $table->string('profile_photo')->nullable();
             $table->rememberToken();
             $table->timestamps();
         });

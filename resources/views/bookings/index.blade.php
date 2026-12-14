@@ -10,10 +10,11 @@
         window.masterChecklistsData = {!! json_encode($masterChecklists ?? []) !!};
     </script>
 
-    <div class="pt-2 pb-6" 
+    <div class="pt-2 pb-8" 
         x-data="{ 
             search: '', 
             sort: 'upcoming',
+            statusTab: 'all',
             bookings: {{ Illuminate\Support\Js::from($bookings->items()) }}, 
             selectedBooking: null,
             activeBooking: null,
@@ -39,6 +40,86 @@
                     'rejected': 'Ditolak'
                 };
                 return labels[status] || status;
+            },
+
+            getStatusDotClass(status) {
+                const dots = {
+                    'pending': 'bg-yellow-500',
+                    'waiting': 'bg-amber-500',
+                    'approved': 'bg-blue-500',
+                    'trip_started': 'bg-emerald-500',
+                    'on_trip': 'bg-purple-500',
+                    'trip_completed': 'bg-violet-500',
+                    'returned': 'bg-indigo-500',
+                    'checked': 'bg-cyan-500',
+                    'completed': 'bg-teal-500',
+                    'canceled': 'bg-gray-400',
+                    'rejected': 'bg-rose-500'
+                };
+                return dots[status] || 'bg-gray-400';
+            },
+
+            getWaitingActorHint(status) {
+                const hints = {
+                    'pending': 'Menunggu Admin Lapangan',
+                    'waiting': 'Menunggu Approver',
+                    'approved': 'Menunggu Keberangkatan',
+                    'trip_started': 'Menunggu TTD Pemohon',
+                    'on_trip': 'Sedang Bertugas',
+                    'trip_completed': 'Menunggu TTD Pemohon',
+                    'returned': 'Menunggu Cek Fisik Admin',
+                    'checked': 'Menunggu Pengesahan Approver'
+                };
+                return hints[status] || '';
+            },
+
+            getInitials(name) {
+                return (name || 'U')
+                    .trim()
+                    .split(/\s+/)
+                    .map(n => n[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase();
+            },
+
+            // Cek apakah booking membutuhkan tindakan langsung dari user yang login
+            needsMyAction(booking) {
+                if (!booking) return false;
+                const userId = {{ Auth::id() }};
+                const userRole = '{{ Auth::user()->role }}';
+
+                if (booking.status === 'rejected' && booking.user_id === userId) return true;
+                if (booking.status === 'approved' && this.canOperateTrip(booking)) return true;
+                if (booking.status === 'trip_started' && (booking.user_id === userId || ['admin_lap', 'admin_app'].includes(userRole))) return true;
+                if (booking.status === 'on_trip' && this.canOperateTrip(booking)) return true;
+                if (booking.status === 'trip_completed' && (booking.user_id === userId || ['admin_lap', 'admin_app'].includes(userRole))) return true;
+                if (['admin_lap', 'admin_app'].includes(userRole) && ['pending', 'returned'].includes(booking.status)) return true;
+                if (userRole === 'approver' && ['waiting', 'checked'].includes(booking.status)) return true;
+
+                return false;
+            },
+
+            get actionNeededCount() {
+                return (this.bookings || []).filter(b => this.needsMyAction(b)).length;
+            },
+
+            get filteredBookings() {
+                const list = this.bookings || [];
+                if (this.statusTab === 'all') return list;
+                if (this.statusTab === 'action_needed') {
+                    return list.filter(b => this.needsMyAction(b));
+                }
+                if (this.statusTab === 'in_progress') {
+                    return list.filter(b => ['pending', 'waiting', 'approved', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked'].includes(b.status));
+                }
+                if (this.statusTab === 'completed') {
+                    return list.filter(b => b.status === 'completed');
+                }
+                if (this.statusTab === 'closed') {
+                    return list.filter(b => ['rejected', 'canceled'].includes(b.status));
+                }
+                return list;
             },
 
             showReviewModal: false,
@@ -99,7 +180,6 @@
                 const freeDrivers = (this.drivers || []).filter(driver => {
                     if (driver.role !== 'driver') return false;
 
-                    // A. Cek Bentrok di Peminjaman Aktif (Booking Resmi)
                     const isBooked = (this.activeBookings || []).some(active => {
                         if (String(active.id) === String(currentBookingId)) return false;
                         if (!active.driver_id || String(active.driver_id) !== String(driver.id)) return false;
@@ -112,7 +192,6 @@
 
                     if (isBooked) return false;
 
-                    // B. Cek Bentrok di Ketidakhadiran Driver (Cuti/Izin/Sakit/Service Approved)
                     const isAbsent = (this.attendances || []).some(att => {
                         if (!att.driver_id || String(att.driver_id) !== String(driver.id)) return false;
 
@@ -135,7 +214,6 @@
 
             masterChecklists: window.masterChecklistsData || [],
 
-            // Helper Generate Snapshot Items Awal
             getInitialChecklistItems() {
                 if (!Array.isArray(this.masterChecklists) || this.masterChecklists.length === 0) {
                     return [];
@@ -286,9 +364,21 @@
                     this.selectedBooking.displayChecklists = displayList;
                 }
 
-                const condNotes = booking.log?.condition_notes || {};
-                this.selectedBooking.startNotes = typeof condNotes === 'object' ? condNotes.start : null;
-                this.selectedBooking.endNotes   = typeof condNotes === 'object' ? condNotes.end : null;
+                let condNotes = booking.log?.condition_notes || {};
+                if (typeof condNotes === 'string') {
+                    try { condNotes = JSON.parse(condNotes); } catch (e) { condNotes = {}; }
+                }
+
+                const startChk = this.selectedBooking.displayChecklists.find(c => c.type === 'start');
+                const endChk   = this.selectedBooking.displayChecklists.find(c => c.type === 'end');
+
+                this.selectedBooking.startNotes = startChk?.notes
+                    || (typeof condNotes === 'object' && condNotes !== null ? condNotes.start : null)
+                    || null;
+
+                this.selectedBooking.endNotes = endChk?.notes
+                    || (typeof condNotes === 'object' && condNotes !== null ? condNotes.end : null)
+                    || null;
 
                 this.selectedBooking.parsedStartPhotos = [];
                 this.selectedBooking.parsedEndPhotos   = [];
@@ -375,7 +465,7 @@
                 this.showRouteModal = true;
             },
 
-            // --- 1. MODAL START TRIP (PRE-TRIP LOG TANPA TTD) ---
+            // --- 1. MODAL START TRIP ---
             showStartTripModal: false,
             startTripForm: {
                 letter_slug: '',
@@ -396,7 +486,7 @@
                 this.showStartTripModal = true;
             },
 
-            // --- 2. MODAL TTD KEBERANGKATAN (KHUSUS PEMOHON) ---
+            // --- 2. MODAL TTD KEBERANGKATAN ---
             showSignDepartureModal: false,
             signDepartureForm: {
                 letter_slug: '',
@@ -405,7 +495,6 @@
                 signatureError: ''
             },
             openSignDepartureModal(booking) {
-                // Simpan objek booking yang dipilih agar checklist & log bisa dibaca oleh Blade modal
                 this.selectedBooking = booking; 
                 this.signDepartureForm.letter_slug = booking.letter_slug;
                 this.signDepartureForm.signatureError = '';
@@ -455,7 +544,7 @@
                 });
             },
 
-            // --- 3. MODAL COMPLETE TRIP (POST-TRIP LOG TANPA TTD) ---
+            // --- 3. MODAL COMPLETE TRIP ---
             showCompleteModal: false,
             completeTripForm: {
                 letter_slug: '',
@@ -472,7 +561,6 @@
                 this.completeTripForm.letter_slug = booking.letter_slug;
                 this.completeTripForm.end_fuel_level = 'Full';
                 
-                // Hitung Multi-Day untuk menentukan kewajiban Cuci Mobil
                 if (booking.start_date && booking.end_date) {
                     const startDateStr = booking.start_date.substring(0, 10);
                     const endDateStr = booking.end_date.substring(0, 10);
@@ -493,11 +581,11 @@
                 this.showCompleteModal = true;
             },
 
-            // --- 4. MODAL TTD KEPULANGAN / PENGEMBALIAN (KHUSUS PEMOHON) ---
+            // --- 4. MODAL TTD KEPULANGAN ---
             showSignReturnModal: false,
             signReturnForm: {
                 letter_slug: '',
-                return_letter_number: '', // Tambahkan ini agar mendukung prefill/autofill
+                return_letter_number: '',
                 signaturePad: null,
                 signatureData: '',
                 signatureError: ''
@@ -506,10 +594,7 @@
             openSignReturnModal(booking) {
                 this.selectedBooking = booking; 
                 this.signReturnForm.letter_slug = booking.letter_slug;
-                
-                // Autofill jika sebelumnya nomor surat sudah pernah terisi
                 this.signReturnForm.return_letter_number = booking?.log?.return_letter_number || '';
-                
                 this.signReturnForm.signatureError = '';
                 this.signReturnForm.signatureData = '';
                 this.showSignReturnModal = true;
@@ -548,17 +633,14 @@
             },
 
             submitSignReturnForm() {
-                // 1. Validasi canvas TTD
                 if (!this.signReturnForm.signaturePad || this.signReturnForm.signaturePad.isEmpty()) {
                     this.signReturnForm.signatureError = 'Tanda tangan pemohon wajib dibubuhkan!';
                     return;
                 }
 
-                // 2. Simpan Base64 TTD ke variabel Alpine
                 this.signReturnForm.signatureError = '';
                 this.signReturnForm.signatureData = this.signReturnForm.signaturePad.toDataURL('image/png');
 
-                // 3. Submit form secara native (menjamin file multipart/form-data terkirim utuh)
                 this.$nextTick(() => {
                     const formElement = this.$refs.signReturnFormElement;
                     if (formElement) {
@@ -694,6 +776,20 @@
                 });
             },
 
+            formatTimeOnly(dateString) {
+                if (!dateString) return '-';
+                const date = new Date(dateString);
+                return date.toLocaleTimeString('id-ID', {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            },
+
+            isSameDay(startStr, endStr) {
+                if (!startStr || !endStr) return false;
+                return startStr.substring(0, 10) === endStr.substring(0, 10);
+            },
+
             fetchBookings() {
                 this.isLoading = true;
                 fetch(`/api/search/bookings?q=${encodeURIComponent(this.search)}&sort=${this.sort}`)
@@ -704,110 +800,214 @@
                     })
                     .catch(() => { this.isLoading = false; });
             }
-        }"
-        x-init="$watch('search', value => fetchBookings());$watch('sort', value => fetchBookings())">
+        }">
         
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
             
-            {{-- AREA SEARCH & FILTER --}}
-            <div class="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-xs flex flex-col md:flex-row justify-between items-center gap-3">
-                <div class="flex flex-col sm:flex-row items-center gap-3 w-full md:max-w-xl">
-                    <div class="relative w-full">
-                        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none z-10">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-indigo-600 stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="11" cy="11" r="8"/>
-                                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                            </svg>
+            {{-- TOOLBAR: QUICK FILTER TABS, SEARCH, SORT & CTA --}}
+            <div class="bg-white rounded-2xl p-4 border border-gray-200/80 shadow-xs space-y-3.5">
+                
+                {{-- BARIS 1: SEARCH, SORT & TOMBOL AJUKAN --}}
+                <div class="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 max-w-2xl">
+                        {{-- INPUT PENCARIAN --}}
+                        <div class="relative flex-1">
+                            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-gray-400 stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="11" cy="11" r="8"/>
+                                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                                </svg>
+                            </div>
+
+                            <input type="text" 
+                                x-model="search" 
+                                @input.debounce.350ms="fetchBookings()" 
+                                placeholder="Cari No. Surat, Tujuan, Pemohon, atau Mobil..." 
+                                class="pl-10 pr-9 py-2.5 w-full text-sm font-medium text-gray-900 bg-gray-50/70 border border-gray-200 rounded-xl focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-600 hover:border-gray-300 transition-all">
+                            
+                            {{-- CLEAR SEARCH / LOADING --}}
+                            <div class="absolute inset-y-0 right-0 pr-3 flex items-center">
+                                <svg x-show="isLoading" class="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" x-cloak>
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <button type="button" 
+                                        x-show="!isLoading && search.length > 0" 
+                                        @click="search = ''; fetchBookings()" 
+                                        class="text-gray-400 hover:text-gray-600 p-0.5 rounded-md transition" 
+                                        title="Bersihkan pencarian"
+                                        x-cloak>
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                        <line x1="18" y1="6" x2="6" y2="18"/>
+                                        <line x1="6" y1="6" x2="18" y2="18"/>
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
 
-                        <input type="text" 
-                            x-model="search" 
-                            @input.debounce.300ms="fetchBookings()" 
-                            placeholder="Cari No Surat, Pemohon, Mobil..." 
-                            class="pl-10 pr-10 py-2.5 w-full text-xs font-medium text-gray-900 bg-gray-50/50 border border-gray-300 rounded-xl focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-600 hover:border-gray-400 shadow-2xs transition-all duration-200">
-                        
-                        <div x-show="isLoading" class="absolute inset-y-0 right-0 pr-3 flex items-center z-10" x-cloak>
-                            <svg class="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
+                        {{-- DROPDOWN URUTKAN --}}
+                        <div class="relative shrink-0">
+                            <select x-model="sort" 
+                                @change="fetchBookings()" 
+                                aria-label="Urutkan Peminjaman"
+                                class="appearance-none w-full sm:w-auto pl-3.5 pr-9 py-2.5 text-sm font-semibold text-gray-700 bg-gray-50/70 hover:bg-gray-100/80 border border-gray-200 rounded-xl focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-600 transition-all cursor-pointer">
+                                <option value="created_latest">Urutkan: Terbaru</option>
+                                <option value="upcoming">Urutkan: Jadwal Terdekat</option>
+                                <option value="start_desc">Urutkan: Jadwal Terjauh</option>
+                            </select>
                         </div>
                     </div>
 
-                    <div class="relative w-full sm:w-auto shrink-0">
-                        <select x-model="sort" 
-                            @change="fetchBookings()" 
-                            aria-label="Urutkan Peminjaman"
-                            class="appearance-none w-full sm:w-auto pl-4 pr-10 py-2.5 text-xs font-semibold text-gray-700 bg-gray-50/50 hover:bg-gray-100/70 border border-gray-300 rounded-xl focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-600 hover:border-gray-400 shadow-2xs transition-all duration-200 cursor-pointer">
-                            <option value="created_latest">Urutkan: Terbaru</option>
-                            <option value="upcoming">Urutkan: Jadwal Terdekat</option>
-                            <option value="start_desc">Urutkan: Jadwal Terjauh</option>
-                        </select>
-                    </div>
+                    <a href="{{ route('bookings.create') }}" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white rounded-xl text-sm font-bold shadow-sm transition shrink-0 inline-flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4.5v15m7.5-7.5h-15"/>
+                        </svg>
+                        <span>Ajukan Peminjaman</span>
+                    </a>
                 </div>
 
-                <a href="{{ route('bookings.create') }}" class="w-full md:w-auto px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow-md transition shrink-0 inline-flex items-center justify-center gap-2">
-                    <svg class="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4.5v15m7.5-7.5h-15"/>
-                    </svg>
-                    <span>Ajukan Peminjaman</span>
-                </a>
+                {{-- BARIS 2: QUICK FILTER TABS (WRAP DI MOBILE AGAR TIDAK PERLU SCROLL) --}}
+                <div class="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-gray-100">
+                    <button type="button"
+                            @click="statusTab = 'all'"
+                            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer"
+                            :class="statusTab === 'all' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/80' : 'text-gray-600 hover:bg-gray-100 border border-transparent'">
+                        Semua (<span x-text="(bookings || []).length"></span>)
+                    </button>
+
+                    <button type="button"
+                            @click="statusTab = 'action_needed'"
+                            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition inline-flex items-center gap-1.5 cursor-pointer"
+                            :class="statusTab === 'action_needed' ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'text-gray-600 hover:bg-gray-100 border border-transparent'">
+                        <span>Perlu Tindakan</span>
+                        <span x-show="actionNeededCount > 0"
+                              class="px-1.5 py-0.5 text-[11px] font-extrabold rounded-full leading-none"
+                              :class="statusTab === 'action_needed' ? 'bg-amber-600 text-white' : 'bg-rose-100 text-rose-700'"
+                              x-text="actionNeededCount">
+                        </span>
+                    </button>
+
+                    <button type="button"
+                            @click="statusTab = 'in_progress'"
+                            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer"
+                            :class="statusTab === 'in_progress' ? 'bg-blue-50 text-blue-700 border border-blue-200/80' : 'text-gray-600 hover:bg-gray-100 border border-transparent'">
+                        Dalam Proses
+                    </button>
+
+                    <button type="button"
+                            @click="statusTab = 'completed'"
+                            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer"
+                            :class="statusTab === 'completed' ? 'bg-teal-50 text-teal-700 border border-teal-200/80' : 'text-gray-600 hover:bg-gray-100 border border-transparent'">
+                        Selesai
+                    </button>
+
+                    <button type="button"
+                            @click="statusTab = 'closed'"
+                            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer"
+                            :class="statusTab === 'closed' ? 'bg-gray-200/80 text-gray-800 border border-gray-300' : 'text-gray-600 hover:bg-gray-100 border border-transparent'">
+                        Ditolak / Batal
+                    </button>
+                </div>
             </div>
 
+            {{-- EMPTY STATE (TAMPIL JIKA DATA KOSONG) --}}
+            <template x-if="!isLoading && filteredBookings.length === 0">
+                <div class="bg-white rounded-2xl border border-gray-200/80 p-10 text-center shadow-xs">
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 fill-none stroke-current stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                            <line x1="16" y1="2" x2="16" y2="6"/>
+                            <line x1="8" y1="2" x2="8" y2="6"/>
+                            <line x1="3" y1="10" x2="21" y2="10"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-base font-bold text-gray-900">Tidak ada data perjalanan ditemukan</h3>
+                    <p class="text-sm text-gray-500 mt-1 max-w-md mx-auto">
+                        Belum ada pengajuan peminjaman pada kategori ini atau kata kunci pencarian tidak cocok.
+                    </p>
+                    <button type="button"
+                            x-show="search !== '' || statusTab !== 'all'"
+                            @click="search = ''; statusTab = 'all'; fetchBookings()"
+                            class="mt-4 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition">
+                        Reset Filter & Pencarian
+                    </button>
+                </div>
+            </template>
+
             {{-- 1. TAMPILAN KARTU SMARTPHONE (block md:hidden) --}}
-            <div class="block md:hidden space-y-3">
-                <template x-for="booking in bookings" :key="booking.id">
+            <div class="block md:hidden space-y-3" x-show="filteredBookings.length > 0">
+                <template x-for="booking in filteredBookings" :key="booking.id">
                     <div class="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-xs space-y-3">
-                        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 pb-2.5">
+                        <div class="flex items-start justify-between gap-2 border-b border-gray-100 pb-2.5">
                             <div class="min-w-0 flex-1">
                                 <a :href="`/bookings/${booking.letter_slug}`" class="font-mono font-bold text-sm text-indigo-600 hover:underline block break-words" x-text="booking.letter_number"></a>
-                                <p class="text-xs text-gray-500 font-medium mt-0.5 truncate" x-text="booking.user ? booking.user.name : '-'"></p>
+                                <p class="text-xs text-gray-600 font-medium mt-0.5 truncate" x-text="booking.user ? booking.user.name : '-'"></p>
                             </div>
-                            <span class="px-2.5 py-0.5 text-[10px] font-extrabold rounded-full shrink-0 uppercase tracking-wider whitespace-nowrap border"
+                            <span class="px-2.5 py-1 text-[10px] font-bold rounded-full shrink-0 uppercase tracking-wide whitespace-nowrap border inline-flex items-center gap-1.5"
                                 :class="{
-                                    'bg-yellow-100 text-yellow-800 border-yellow-200': booking.status === 'pending',
-                                    'bg-amber-100 text-amber-800 border-amber-200': booking.status === 'waiting',
-                                    'bg-blue-100 text-blue-800 border-blue-200': booking.status === 'approved',
-                                    'bg-emerald-100 text-emerald-800 border-emerald-200': booking.status === 'trip_started',
-                                    'bg-purple-100 text-purple-800 border-purple-200': booking.status === 'on_trip',
-                                    'bg-violet-100 text-violet-800 border-violet-200': booking.status === 'trip_completed',
-                                    'bg-indigo-100 text-indigo-800 border-indigo-200': booking.status === 'returned',
-                                    'bg-cyan-100 text-cyan-800 border-cyan-200': booking.status === 'checked',
-                                    'bg-teal-100 text-teal-800 border-teal-200': booking.status === 'completed',
-                                    'bg-gray-200 text-gray-700 border-gray-300': booking.status === 'canceled',
-                                    'bg-rose-100 text-rose-800 border-rose-200': booking.status === 'rejected'
-                                }"
-                                x-text="getStatusLabel(booking.status)">
+                                    'bg-yellow-50 text-yellow-800 border-yellow-200': booking.status === 'pending',
+                                    'bg-amber-50 text-amber-800 border-amber-200': booking.status === 'waiting',
+                                    'bg-blue-50 text-blue-800 border-blue-200': booking.status === 'approved',
+                                    'bg-emerald-50 text-emerald-800 border-emerald-200': booking.status === 'trip_started',
+                                    'bg-purple-50 text-purple-800 border-purple-200': booking.status === 'on_trip',
+                                    'bg-violet-50 text-violet-800 border-violet-200': booking.status === 'trip_completed',
+                                    'bg-indigo-50 text-indigo-800 border-indigo-200': booking.status === 'returned',
+                                    'bg-cyan-50 text-cyan-800 border-cyan-200': booking.status === 'checked',
+                                    'bg-teal-50 text-teal-800 border-teal-200': booking.status === 'completed',
+                                    'bg-gray-100 text-gray-700 border-gray-300': booking.status === 'canceled',
+                                    'bg-rose-50 text-rose-800 border-rose-200': booking.status === 'rejected'
+                                }">
+                                <span class="w-1.5 h-1.5 rounded-full" :class="getStatusDotClass(booking.status)"></span>
+                                <span x-text="getStatusLabel(booking.status)"></span>
                             </span>
                         </div>
 
                         <div class="space-y-1.5 text-xs text-gray-700">
-                            <div class="flex items-center gap-2 font-bold text-sm text-gray-900">
-                                <svg class="w-6 h-6 text-gray-800 dark:text-white" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 24 24">
-                                    <path fill-rule="evenodd" d="M6 2a2 2 0 0 0-2 2v15a3 3 0 0 0 3 3h12a1 1 0 1 0 0-2h-2v-2h2a1 1 0 0 0 1-1V4a2 2 0 0 0-2-2h-8v16h5v2H7a1 1 0 1 1 0-2h1V2H6Z" clip-rule="evenodd"/>
+                            {{-- ARMADA & DRIVER --}}
+                            <div class="flex items-start gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-indigo-600 fill-none stroke-current stroke-2 shrink-0 mt-0.5" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+                                    <circle cx="7" cy="17" r="2"/>
+                                    <path d="M9 17h6"/>
+                                    <circle cx="17" cy="17" r="2"/>
                                 </svg>
-                                <span x-text="booking.vehicle ? `${booking.vehicle.brand} ${booking.vehicle.model} (${booking.vehicle.plate_number})` : 'Belum Ada Armada'"></span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="font-bold text-gray-900" x-text="booking.vehicle ? `${booking.vehicle.brand} ${booking.vehicle.model} (${booking.vehicle.plate_number})` : 'Belum Dialokasikan'"></p>
+                                    <p class="text-[11px] text-gray-500" x-show="booking.driver" x-text="'Driver: ' + (booking.driver?.name || '-')"></p>
+                                </div>
                             </div>
 
+                            {{-- TUJUAN --}}
+                            <div class="flex items-center gap-2 text-gray-600" x-show="booking.destination">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-gray-400 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                                    <circle cx="12" cy="10" r="3"/>
+                                </svg>
+                                <span class="truncate" x-text="booking.destination"></span>
+                            </div>
+
+                            {{-- JADWAL --}}
                             <div class="flex items-center gap-2 text-gray-600">
-                                <svg class="w-6 h-6 text-gray-800 dark:text-white" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 24 24">
-                                    <path fill-rule="evenodd" d="M5 5a1 1 0 0 0 1-1 1 1 0 1 1 2 0 1 1 0 0 0 1 1h1a1 1 0 0 0 1-1 1 1 0 1 1 2 0 1 1 0 0 0 1 1h1a1 1 0 0 0 1-1 1 1 0 1 1 2 0 1 1 0 0 0 1 1 2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a2 2 0 0 1 2-2ZM3 19v-7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm6.01-6a1 1 0 1 0-2 0 1 1 0 0 0 2 0Zm2 0a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm6 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0Zm-10 4a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm6 0a1 1 0 1 0-2 0 1 1 0 0 0 2 0Zm2 0a1 1 0 1 1 2 0 1 1 0 0 1-2 0Z" clip-rule="evenodd"/>
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-gray-400 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                                    <line x1="16" y1="2" x2="16" y2="6"/>
+                                    <line x1="8" y1="2" x2="8" y2="6"/>
+                                    <line x1="3" y1="10" x2="21" y2="10"/>
                                 </svg>
                                 <div>
                                     <span x-text="formatDate(booking.start_date)"></span> 
-                                    <span class="font-bold text-gray-600">s.d.</span> 
+                                    <span class="font-bold text-gray-500">s.d.</span> 
                                     <span x-text="formatDate(booking.end_date)"></span>
                                 </div>
                             </div>
                         </div>
 
                         {{-- AKSI UTAMA MOBILE --}}
-                        <div class="pt-2 border-t border-gray-100 flex items-center justify-between gap-2" x-data="{ menuOpen: false }">
+                        <div class="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2" x-data="{ menuOpen: false }">
                             <div class="flex-1 flex items-center gap-1.5">
-                                {{-- PERBAIKI PERMOHONAN DITOLAK --}}
                                 <template x-if="booking.status === 'rejected' && booking.user_id === {{ Auth::id() }}">
                                     <a :href="`/bookings/${booking.letter_slug}/edit`" 
-                                    class="w-full py-2.5 px-4 bg-transparent border border-amber-600 text-amber-600 hover:bg-amber-600/10 font-semibold rounded-xl text-xs text-center inline-flex items-center justify-center gap-2 transition">
+                                    class="w-full py-2 px-3 bg-amber-50 border border-amber-300 text-amber-700 hover:bg-amber-100 font-semibold rounded-xl text-xs text-center inline-flex items-center justify-center gap-1.5 transition">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
                                             <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
                                         </svg>
@@ -815,11 +1015,10 @@
                                     </a>
                                 </template>
 
-                                {{-- 1. ISI LOG KEBERANGKATAN (DRIVER / ADMIN / TIM) --}}
                                 <template x-if="booking.status === 'approved' && canOperateTrip(booking)">
                                     <button type="button" 
                                             @click="openStartTripModal(booking)" 
-                                            class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
+                                            class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
                                             <path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6h-5.6z"/>
                                         </svg>
@@ -827,11 +1026,10 @@
                                     </button>
                                 </template>
 
-                                {{-- 2. TTD KEBERANGKATAN (KHUSUS PEMOHON ATAU ADMIN LAPANGAN/APP) --}}
                                 <template x-if="booking.status === 'trip_started' && (booking.user_id === {{ Auth::id() }} || ['admin_lap','admin_app'].includes('{{ Auth::user()->role }}'))">
                                     <button type="button" 
                                             @click="openSignDepartureModal(booking)" 
-                                            class="w-full py-2 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs animate-pulse inline-flex items-center justify-center gap-1.5 transition">
+                                            class="w-full py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl text-xs shadow-xs animate-pulse inline-flex items-center justify-center gap-1.5 transition">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M12 20h9"/>
                                             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
@@ -840,11 +1038,10 @@
                                     </button>
                                 </template>
 
-                                {{-- 3. ISI LOG KEPULANGAN (DRIVER / ADMIN / TIM) --}}
                                 <template x-if="booking.status === 'on_trip' && canOperateTrip(booking)">
                                     <button type="button" 
                                             @click="openCompleteModal(booking)" 
-                                            class="w-full py-2 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
+                                            class="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-xl text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
                                             <polyline points="22 4 12 14.01 9 11.01"/>
@@ -853,11 +1050,10 @@
                                     </button>
                                 </template>
 
-                                {{-- 4. TTD KEPULANGAN / PENGEMBALIAN (KHUSUS PEMOHON ATAU ADMIN LAPANGAN/APP) --}}
                                 <template x-if="booking.status === 'trip_completed' && (booking.user_id === {{ Auth::id() }} || ['admin_lap','admin_app'].includes('{{ Auth::user()->role }}'))">
                                     <button type="button" 
                                             @click="openSignReturnModal(booking)" 
-                                            class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold rounded-lg text-xs shadow-xs animate-pulse inline-flex items-center justify-center gap-1.5 transition">
+                                            class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-xs animate-pulse inline-flex items-center justify-center gap-1.5 transition">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M12 20h9"/>
                                             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
@@ -866,13 +1062,12 @@
                                     </button>
                                 </template>
 
-                                {{-- AKSI ADMIN LAPANGAN --}}
                                 @if(in_array(Auth::user()->role, ['admin_lap', 'admin_app']))
                                     <template x-if="booking.status === 'pending'">
                                         <button type="button" 
                                                 @click="openReviewModal(booking);" 
-                                                class="w-full py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current text-indigo-600 shrink-0" viewBox="0 0 24 24">
+                                                class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
+                                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
                                                 <path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>
                                             </svg>
                                             <span>Tinjau & Plot Armada</span>
@@ -881,7 +1076,7 @@
                                     <template x-if="booking.status === 'returned'">
                                         <button type="button" 
                                                 @click="openVerifyReturnModal(booking)" 
-                                                class="w-full py-2 bg-cyan-600 hover:bg-cyan-700 active:bg-cyan-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
+                                                class="w-full py-2 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold rounded-xl text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
                                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
                                                 <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
@@ -892,12 +1087,11 @@
                                     </template>
                                 @endif
 
-                                {{-- AKSI APPROVER --}}
                                 @if(Auth::user()->role === 'approver')
                                     <template x-if="booking.status === 'waiting'">
                                         <button type="button" 
                                                 @click="openApproverModal(booking, 'waiting')" 
-                                                class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
+                                                class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
                                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
                                                 <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
@@ -909,7 +1103,7 @@
                                     <template x-if="booking.status === 'checked'">
                                         <button type="button" 
                                                 @click="openApproverModal(booking, 'checked')" 
-                                                class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
+                                                class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
                                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                                                 <polyline points="14 2 14 8 20 8"/>
@@ -919,6 +1113,14 @@
                                         </button>
                                     </template>
                                 @endif
+
+                                {{-- FALLBACK TOMBOL DETAIL DI MOBILE --}}
+                                <template x-if="!needsMyAction(booking)">
+                                    <a :href="`/bookings/${booking.letter_slug}`"
+                                       class="w-full py-2 px-3 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 font-semibold rounded-xl text-xs text-center inline-flex items-center justify-center gap-1.5 transition">
+                                        <span>Lihat Detail</span>
+                                    </a>
+                                </template>
                             </div>
 
                             {{-- MENU TITIK TIGA MOBILE --}}
@@ -990,67 +1192,133 @@
             </div>
 
             {{-- 2. TAMPILAN TABEL DESKTOP (hidden md:block) --}}
-            <div class="hidden md:block bg-white rounded-2xl border border-gray-200/80 shadow-xs">
-                <div class="overflow-x-auto pb-28 min-h-[320px]">
+            <div class="hidden md:block bg-white rounded-2xl border border-gray-200/80 shadow-xs overflow-visible" x-show="filteredBookings.length > 0">
+                <div class="w-full">
                     <table class="w-full text-left border-collapse">
                         <thead>
-                            <tr class="border-b bg-gray-50 text-xs font-semibold text-gray-600 uppercase">
-                                <th class="p-3">No Surat Tugas</th>
-                                <th class="p-3">Peminjam</th>
-                                <th class="p-3">Mobil</th>
-                                <th class="p-3">Jadwal</th>
-                                <th class="p-3">Status</th>
-                                <th class="p-3 text-center">Aksi Operasional</th>
-                                <th class="p-3 w-10 text-center"></th>
+                            <tr class="border-b border-gray-200/80 bg-gray-50/80 text-xs font-bold text-gray-500 uppercase tracking-wider">
+                                <th class="py-3 px-3">Surat &amp; Tujuan</th>
+                                <th class="py-3 px-3">Peminjam</th>
+                                <th class="py-3 px-3">Armada &amp; Pengemudi</th>
+                                <th class="py-3 px-3">Jadwal</th>
+                                <th class="py-3 px-3">Status</th>
+                                <th class="py-3 px-3 text-right">Aksi</th>
+                                <th class="py-3 px-2 w-9 text-center"></th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-200 text-sm">
-                            <template x-for="booking in bookings" :key="booking.id">
-                                <tr>
-                                    <td class="p-3 font-mono font-bold">
-                                        <a :href="`/bookings/${booking.letter_slug}`" class="text-indigo-600 hover:text-indigo-900 underline" x-text="booking.letter_number"></a>
+                        <tbody class="divide-y divide-gray-100 text-sm">
+                            <template x-for="(booking, idx) in filteredBookings" :key="booking.id">
+                                <tr class="hover:bg-slate-50/80 transition-colors group">
+                                    
+                                    {{-- KOLOM 1: NO SURAT & TUJUAN --}}
+                                    <td class="py-3.5 px-3 align-middle max-w-[190px] xl:max-w-[235px]">
+                                        <div class="flex items-center gap-1.5 min-w-0">
+                                            <span class="px-1.5 py-0.5 text-[11px] font-bold rounded bg-slate-100 text-slate-600 uppercase shrink-0"
+                                                  x-text="booking.letter_type === 'nota_dinas' ? 'ND' : 'ST'"></span>
+                                            <a :href="`/bookings/${booking.letter_slug}`" 
+                                               class="font-mono font-bold text-sm text-indigo-600 hover:text-indigo-800 hover:underline truncate" 
+                                               :title="booking.letter_number"
+                                               x-text="booking.letter_number"></a>
+                                        </div>
+                                        <div class="flex items-center gap-1 text-xs text-gray-500 mt-1 min-w-0" x-show="booking.destination">
+                                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-gray-400 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                                                <circle cx="12" cy="10" r="3"/>
+                                            </svg>
+                                            <span class="truncate" :title="booking.destination" x-text="booking.destination"></span>
+                                        </div>
                                     </td>
                                     
-                                    <td class="p-3" x-text="booking.user ? booking.user.name : '-'"></td>
-                                    
-                                    <td class="p-3 font-medium">
-                                        <div x-text="booking.vehicle ? `${booking.vehicle.brand} ${booking.vehicle.model} (${booking.vehicle.plate_number})` : '-'"></div>
+                                    {{-- KOLOM 2: PEMINJAM DENGAN AVATAR INISIAL --}}
+                                    <td class="py-3.5 px-3 align-middle max-w-[175px]">
+                                        <div class="flex items-center gap-2.5 min-w-0">
+                                            <div class="w-8 h-8 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0"
+                                                 x-text="getInitials(booking.user?.name)">
+                                            </div>
+                                            <div class="min-w-0">
+                                                <p class="font-semibold text-sm text-gray-900 truncate" :title="booking.user?.name" x-text="booking.user ? booking.user.name : '-'"></p>
+                                                <p class="text-xs text-gray-400 truncate" 
+                                                   x-show="Array.isArray(booking.participants) && booking.participants.length > 0"
+                                                   x-text="'+' + booking.participants.length + ' anggota tim'"></p>
+                                            </div>
+                                        </div>
                                     </td>
                                     
-                                    <td class="p-3 text-xs whitespace-nowrap">
-                                        <div><strong>Mulai:</strong> <span x-text="formatDate(booking.start_date)"></span></div>
-                                        <div><strong>Selesai:</strong> <span x-text="formatDate(booking.end_date)"></span></div>
+                                    {{-- KOLOM 3: ARMADA & DRIVER --}}
+                                    <td class="py-3.5 px-3 align-middle">
+                                        <template x-if="booking.vehicle">
+                                            <div>
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <span class="font-semibold text-sm text-gray-900" x-text="`${booking.vehicle.brand} ${booking.vehicle.model}`"></span>
+                                                    <span class="px-1.5 py-0.5 text-xs font-mono font-bold bg-gray-100 text-gray-700 border border-gray-200/80 rounded"
+                                                          x-text="booking.vehicle.plate_number"></span>
+                                                </div>
+                                                <div class="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                                                    <span>Driver:</span>
+                                                    <span class="font-medium text-gray-700" x-text="booking.driver ? booking.driver.name : 'Tanpa Driver / Mandiri'"></span>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="!booking.vehicle">
+                                            <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50/80 border border-amber-200/80 text-amber-800 text-xs font-semibold">
+                                                <span>Belum Dialokasikan</span>
+                                                <span class="text-[11px] text-amber-600 font-normal" x-text="booking.vehicle_type === 'monitoring' ? '(Monitoring)' : '(Operasional)'"></span>
+                                            </div>
+                                        </template>
                                     </td>
                                     
-                                    <td class="p-3">
-                                        <span class="px-2.5 py-1 text-xs font-bold rounded-full uppercase whitespace-nowrap border"
+                                    {{-- KOLOM 4: JADWAL --}}
+                                    <td class="py-3.5 px-3 align-middle whitespace-nowrap">
+                                        <template x-if="isSameDay(booking.start_date, booking.end_date)">
+                                            <div>
+                                                <div class="font-semibold text-sm text-gray-800" x-text="formatDate(booking.start_date).split(',')[0]"></div>
+                                                <div class="text-xs text-gray-500 mt-0.5 font-mono">
+                                                    <span x-text="formatTimeOnly(booking.start_date)"></span>
+                                                    <span>–</span>
+                                                    <span x-text="formatTimeOnly(booking.end_date)"></span>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="!isSameDay(booking.start_date, booking.end_date)">
+                                            <div class="space-y-0.5">
+                                                <div class="text-sm text-gray-800 font-medium" x-text="formatDate(booking.start_date)"></div>
+                                                <div class="text-xs text-gray-500">s.d. <span x-text="formatDate(booking.end_date)"></span></div>
+                                            </div>
+                                        </template>
+                                    </td>
+                                    
+                                    {{-- KOLOM 5: STATUS BADGE + DOT --}}
+                                    <td class="py-3.5 px-3 align-middle whitespace-nowrap">
+                                        <span class="px-2.5 py-1 text-[11px] font-bold rounded-full uppercase tracking-wide border inline-flex items-center gap-1.5"
                                             :class="{
-                                                'bg-yellow-100 text-yellow-800 border-yellow-200': booking.status === 'pending',
-                                                'bg-amber-100 text-amber-800 border-amber-200': booking.status === 'waiting',
-                                                'bg-blue-100 text-blue-800 border-blue-200': booking.status === 'approved',
-                                                'bg-emerald-100 text-emerald-800 border-emerald-200': booking.status === 'trip_started',
-                                                'bg-purple-100 text-purple-800 border-purple-200': booking.status === 'on_trip',
-                                                'bg-violet-100 text-violet-800 border-violet-200': booking.status === 'trip_completed',
-                                                'bg-indigo-100 text-indigo-800 border-indigo-200': booking.status === 'returned',
-                                                'bg-cyan-100 text-cyan-800 border-cyan-200': booking.status === 'checked',
-                                                'bg-teal-100 text-teal-800 border-teal-200': booking.status === 'completed',
-                                                'bg-gray-200 text-gray-700 border-gray-300': booking.status === 'canceled',
-                                                'bg-rose-100 text-rose-800 border-rose-200': booking.status === 'rejected'
-                                            }"
-                                            x-text="getStatusLabel(booking.status)">
+                                                'bg-yellow-50 text-yellow-800 border-yellow-200': booking.status === 'pending',
+                                                'bg-amber-50 text-amber-800 border-amber-200': booking.status === 'waiting',
+                                                'bg-blue-50 text-blue-800 border-blue-200': booking.status === 'approved',
+                                                'bg-emerald-50 text-emerald-800 border-emerald-200': booking.status === 'trip_started',
+                                                'bg-purple-50 text-purple-800 border-purple-200': booking.status === 'on_trip',
+                                                'bg-violet-50 text-violet-800 border-violet-200': booking.status === 'trip_completed',
+                                                'bg-indigo-50 text-indigo-800 border-indigo-200': booking.status === 'returned',
+                                                'bg-cyan-50 text-cyan-800 border-cyan-200': booking.status === 'checked',
+                                                'bg-teal-50 text-teal-800 border-teal-200': booking.status === 'completed',
+                                                'bg-gray-100 text-gray-700 border-gray-300': booking.status === 'canceled',
+                                                'bg-rose-50 text-rose-800 border-rose-200': booking.status === 'rejected'
+                                            }">
+                                            <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="getStatusDotClass(booking.status)"></span>
+                                            <span x-text="getStatusLabel(booking.status)"></span>
                                         </span>
                                     </td>
 
-                                    <td class="p-3 text-center whitespace-nowrap">
-                                        <div class="inline-flex items-center justify-center gap-1.5">
+                                    {{-- KOLOM 6: AKSI OPERASIONAL --}}
+                                    <td class="py-3.5 px-3 align-middle text-right">
+                                        <div class="inline-flex items-center justify-end gap-1.5">
                                             {{-- PERBAIKI PERMOHONAN DITOLAK --}}
                                             <template x-if="booking.status === 'rejected' && booking.user_id === {{ Auth::id() }}">
                                                 <a :href="`/bookings/${booking.letter_slug}/edit`" 
-                                                class="py-1.5 px-3 border border-amber-500/40 text-amber-700 bg-amber-50/50 hover:bg-amber-100/60 font-semibold rounded-xl text-xs text-center inline-flex items-center justify-center gap-2 transition">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current shrink-0 text-amber-600" viewBox="0 0 24 24">
+                                                class="py-1.5 px-3 border border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 font-semibold rounded-lg text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-current shrink-0 text-amber-600" viewBox="0 0 24 24">
                                                         <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
                                                     </svg>
-                                                    <span>Perbaiki Permohonan</span>
+                                                    <span>Perbaiki</span>
                                                 </a>
                                             </template>
 
@@ -1058,11 +1326,11 @@
                                             <template x-if="booking.status === 'approved' && canOperateTrip(booking)">
                                                 <button type="button" 
                                                         @click="openStartTripModal(booking)" 
-                                                        class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
+                                                        class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 24 24">
                                                         <path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6h-5.6z"/>
                                                     </svg>
-                                                    <span>Isi Log Keberangkatan</span>
+                                                    <span>Log Berangkat</span>
                                                 </button>
                                             </template>
 
@@ -1070,12 +1338,12 @@
                                             <template x-if="booking.status === 'trip_started' && (booking.user_id === {{ Auth::id() }} || ['admin_lap','admin_app'].includes('{{ Auth::user()->role }}'))">
                                                 <button type="button" 
                                                         @click="openSignDepartureModal(booking)" 
-                                                        class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs animate-pulse inline-flex items-center justify-center gap-1.5 transition">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                        class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs shadow-2xs animate-pulse inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                         <path d="M12 20h9"/>
                                                         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
                                                     </svg>
-                                                    <span>TTD Keberangkatan</span>
+                                                    <span>TTD Berangkat</span>
                                                 </button>
                                             </template>
 
@@ -1083,12 +1351,12 @@
                                             <template x-if="booking.status === 'on_trip' && canOperateTrip(booking)">
                                                 <button type="button" 
                                                         @click="openCompleteModal(booking)" 
-                                                        class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                        class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg text-xs shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
                                                         <polyline points="22 4 12 14.01 9 11.01"/>
                                                     </svg>
-                                                    <span>Isi Log Kepulangan</span>
+                                                    <span>Log Pulang</span>
                                                 </button>
                                             </template>
 
@@ -1096,12 +1364,12 @@
                                             <template x-if="booking.status === 'trip_completed' && (booking.user_id === {{ Auth::id() }} || ['admin_lap','admin_app'].includes('{{ Auth::user()->role }}'))">
                                                 <button type="button" 
                                                         @click="openSignReturnModal(booking)" 
-                                                        class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold rounded-lg text-xs shadow-xs animate-pulse inline-flex items-center justify-center gap-1.5 transition">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                        class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-xs shadow-2xs animate-pulse inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                         <path d="M12 20h9"/>
                                                         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
                                                     </svg>
-                                                    <span>TTD Pengembalian</span>
+                                                    <span>TTD Pulang</span>
                                                 </button>
                                             </template>
 
@@ -1110,18 +1378,18 @@
                                                 <template x-if="booking.status === 'pending'">
                                                     <button type="button" 
                                                             @click="openReviewModal(booking);" 
-                                                            class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-current text-indigo-600 shrink-0" viewBox="0 0 24 24">
+                                                            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-xs shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 24 24">
                                                             <path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>
                                                         </svg>
-                                                        <span>Tinjau & Plot Armada</span>
+                                                        <span>Tinjau &amp; Plot Armada</span>
                                                     </button>
                                                 </template>
                                                 <template x-if="booking.status === 'returned'">
                                                     <button type="button" 
                                                             @click="openVerifyReturnModal(booking)" 
-                                                            class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 active:bg-cyan-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                            class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold rounded-lg text-xs shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                             <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
                                                             <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
                                                             <path d="m9 14 2 2 4-4"/>
@@ -1136,20 +1404,20 @@
                                                 <template x-if="booking.status === 'waiting'">
                                                     <button type="button" 
                                                             @click="openApproverModal(booking, 'waiting')" 
-                                                            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-xs shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                             <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
                                                             <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
                                                             <path d="m9 14 2 2 4-4"/>
                                                         </svg>
-                                                        <span>Tinjau & Setujui</span>
+                                                        <span>Tinjau &amp; Setujui</span>
                                                     </button>
                                                 </template>
                                                 <template x-if="booking.status === 'checked'">
                                                     <button type="button" 
                                                             @click="openApproverModal(booking, 'checked')" 
-                                                            class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold rounded-lg text-xs shadow-xs inline-flex items-center justify-center gap-1.5 transition">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                            class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-none stroke-current stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                                                             <polyline points="14 2 14 8 20 8"/>
                                                             <path d="m9 15 2 2 4-4"/>
@@ -1158,18 +1426,40 @@
                                                     </button>
                                                 </template>
                                             @endif
+
+                                            {{-- INDIKATOR POSISI ANTREAN SAAT TIDAK ADA AKSI LANGSUNG --}}
+                                            <template x-if="!needsMyAction(booking)">
+                                                <div>
+                                                    <span x-show="getWaitingActorHint(booking.status)"
+                                                          class="text-xs text-gray-400 italic leading-snug block"
+                                                          x-text="getWaitingActorHint(booking.status)"></span>
+                                                    <span x-show="!getWaitingActorHint(booking.status)"
+                                                          class="text-xs text-gray-300 select-none">—</span>
+                                                </div>
+                                            </template>
                                         </div>
                                     </td>
 
-                                    {{-- MENU TITIK TIGA DESKTOP --}}
-                                    <td class="p-3 w-10 text-center relative" x-data="{ open: false }">
-                                        <button @click="open = !open" @click.away="open = false" class="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition focus:outline-none" aria-label="Menu Opsi Aksi">
-                                            <svg class="w-5 h-5 fill-current" viewBox="0 0 20 20">
+                                    {{-- KOLOM 7: MENU TITIK TIGA DESKTOP --}}
+                                    <td class="py-3.5 px-2 w-9 text-center relative align-middle" x-data="{ open: false }">
+                                        <button @click="open = !open" @click.away="open = false" class="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition focus:outline-none cursor-pointer" aria-label="Menu Opsi Aksi">
+                                            <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20">
                                                 <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/>
                                             </svg>
                                         </button>
 
-                                        <div x-show="open" x-cloak class="absolute right-0 top-full mt-1 w-52 bg-white rounded-xl shadow-xl border border-gray-100 py-1.5 z-50 text-left text-xs space-y-0.5">
+                                        <div x-show="open" x-cloak 
+                                             :class="idx >= filteredBookings.length - 2 && filteredBookings.length > 2 ? 'bottom-full mb-1' : 'top-full mt-1'"
+                                             class="absolute right-2 w-52 bg-white rounded-xl shadow-xl border border-gray-100 py-1.5 z-50 text-left text-xs space-y-0.5">
+                                            
+                                            <a :href="`/bookings/${booking.letter_slug}`" class="flex items-center gap-2 px-4 py-2 text-gray-700 hover:bg-gray-50 font-medium transition">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-gray-500 stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                                                    <circle cx="12" cy="12" r="3"/>
+                                                </svg>
+                                                <span>Buka Halaman Detail</span>
+                                            </a>
+
                                             <template x-if="booking.user_id === {{ Auth::id() }} && booking.status === 'pending'">
                                                 <a :href="`/bookings/${booking.letter_slug}/edit`" class="flex items-center gap-2 px-4 py-2 text-gray-700 hover:bg-amber-50 hover:text-amber-600 font-medium transition">
                                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-amber-600 stroke-2 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
@@ -1220,7 +1510,7 @@
                                                     <line x1="8" y1="2" x2="8" y2="18"/>
                                                     <line x1="15" y1="6" x2="15" y2="22"/>
                                                 </svg>
-                                                <span>Detail Rute & Tim</span>
+                                                <span>Detail Rute &amp; Tim</span>
                                             </button>
                                         </div>
                                     </td>
@@ -1231,7 +1521,7 @@
                 </div>
             </div>
 
-            <div class="mt-4" x-show="search === ''">
+            <div class="mt-4" x-show="search === '' && statusTab === 'all'">
                 {{ $bookings->links('vendor.pagination.tailwind') }}
             </div>
 

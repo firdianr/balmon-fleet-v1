@@ -3,6 +3,17 @@
         calendarOpen: {{ request()->routeIs('calendar.*') || request()->routeIs('drivers.calendar') ? 'true' : 'false' }} 
      }">
 
+    @php
+        $navUser = Auth::user();
+        $navHasPhoto = $navUser && $navUser->profile_photo && \Illuminate\Support\Facades\Storage::disk('local')->exists($navUser->profile_photo);
+        $navPhotoUrl = $navHasPhoto ? $navUser->profile_photo_url : null;
+        $navInitials = collect(explode(' ', trim($navUser->name ?? '')))
+            ->filter()
+            ->take(2)
+            ->map(fn ($word) => mb_strtoupper(mb_substr($word, 0, 1)))
+            ->implode('') ?: 'U';
+    @endphp
+
     {{-- BACKDROP MOBILE --}}
     <div x-show="mobileSidebarOpen" 
          x-transition:enter="transition-opacity ease-linear duration-200"
@@ -60,6 +71,16 @@
                         <span>Dashboard</span>
                     </a>
 
+                    @can('view-statistics')
+                        <a href="{{ route('statistics.index') }}" 
+                           class="flex items-center gap-3 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('statistics.*') ? 'bg-indigo-50 text-indigo-700 shadow-2xs' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
+                            <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                            </svg>
+                            <span>Statistik & Laporan</span>
+                        </a>
+                    @endcan
+
                     <a href="{{ route('draft-bookings.index') }}" 
                        class="flex items-center gap-3 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('draft-bookings.*') ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
                         <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -110,7 +131,6 @@
                             <span>Kelola Armada</span>
                         </a>
 
-                        <!-- MENU BARU: KELOLA MASTER CHECKLIST -->
                         <a href="{{ route('master-checklists.index') }}" 
                         class="flex items-center gap-3 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('master-checklists.*') ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
                             <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -143,16 +163,26 @@
 
             {{-- USER FOOTER MOBILE --}}
             <div class="p-4 border-t border-gray-200 bg-gray-50/60">
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2.5 truncate">
-                        <div class="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                            {{ strtoupper(substr(Auth::user()->name, 0, 2)) }}
+                <div class="flex items-center justify-between gap-2">
+                    <a href="{{ route('profile.edit') }}" class="flex items-center gap-2.5 min-w-0 flex-1 group">
+                        <div x-data="{ imgError: false }" class="shrink-0">
+                            @if ($navHasPhoto)
+                                <img x-show="!imgError"
+                                     src="{{ $navUser->profile_photo_url }}"
+                                     alt="{{ $navUser->name }}"
+                                     x-on:error="imgError = true"
+                                     class="w-8 h-8 rounded-full object-cover border border-indigo-200 bg-white">
+                            @endif
+                            <div @if ($navHasPhoto) x-show="imgError" x-cloak @endif
+                                 class="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center select-none">
+                                {{ $navInitials }}
+                            </div>
                         </div>
                         <div class="truncate">
-                            <p class="text-xs font-bold text-gray-900 truncate">{{ Auth::user()->name }}</p>
-                            <p class="text-[10px] text-gray-500 truncate">{{ Auth::user()->email }}</p>
+                            <p class="text-xs font-bold text-gray-900 truncate group-hover:text-indigo-600 transition">{{ $navUser->name }}</p>
+                            <p class="text-[10px] text-gray-500 truncate">{{ $navUser->email }}</p>
                         </div>
-                    </div>
+                    </a>
 
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
@@ -199,12 +229,22 @@
                         <span>Dashboard</span>
                     </a>
 
+                    @can('view-statistics')
+                        <a href="{{ route('statistics.index') }}" 
+                           class="flex items-center gap-3 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('statistics.*') ? 'bg-indigo-50 text-indigo-700 shadow-2xs' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
+                            <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                            </svg>
+                            <span>Statistik & Laporan</span>
+                        </a>
+                    @endcan
+
                     <a href="{{ route('draft-bookings.index') }}" 
                        class="flex items-center gap-3 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('draft-bookings.*') ? 'bg-indigo-50 text-indigo-700 shadow-2xs' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
                         <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                         </svg>
-                        <span> Booking Kendaraan</span>
+                        <span>Booking Kendaraan</span>
                     </a>
 
                     <a href="{{ route('bookings.index') }}" 
@@ -260,7 +300,6 @@
                             <span>Kelola Armada</span>
                         </a>
 
-                        <!-- MENU BARU: KELOLA MASTER CHECKLIST -->
                         <a href="{{ route('master-checklists.index') }}" 
                         class="flex items-center gap-3 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('master-checklists.*') ? 'bg-indigo-50 text-indigo-700 shadow-2xs' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
                             <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -293,16 +332,26 @@
 
             {{-- USER FOOTER DESKTOP --}}
             <div class="p-4 border-t border-gray-100 bg-gray-50/60">
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-3 truncate">
-                        <div class="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
-                            {{ strtoupper(substr(Auth::user()->name, 0, 2)) }}
+                <div class="flex items-center justify-between gap-2">
+                    <a href="{{ route('profile.edit') }}" class="flex items-center gap-3 min-w-0 flex-1 group">
+                        <div x-data="{ imgError: false }" class="shrink-0">
+                            @if ($navHasPhoto)
+                                <img x-show="!imgError"
+                                     src="{{ $navUser->profile_photo_url }}"
+                                     alt="{{ $navUser->name }}"
+                                     x-on:error="imgError = true"
+                                     class="w-9 h-9 rounded-full object-cover border border-indigo-200 bg-white">
+                            @endif
+                            <div @if ($navHasPhoto) x-show="imgError" x-cloak @endif
+                                 class="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center select-none">
+                                {{ $navInitials }}
+                            </div>
                         </div>
                         <div class="truncate">
-                            <p class="text-xs font-bold text-gray-900 truncate">{{ Auth::user()->name }}</p>
-                            <p class="text-[10px] text-gray-500 truncate">{{ Auth::user()->email }}</p>
+                            <p class="text-xs font-bold text-gray-900 truncate group-hover:text-indigo-600 transition">{{ $navUser->name }}</p>
+                            <p class="text-[10px] text-gray-500 truncate">{{ $navUser->email }}</p>
                         </div>
-                    </div>
+                    </a>
 
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
@@ -340,11 +389,19 @@
             <div class="flex items-center gap-3">
                 <x-dropdown align="right" width="48">
                     <x-slot name="trigger">
-                        <button class="flex items-center gap-2 p-1.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition text-xs font-semibold text-gray-700">
-                            <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-[11px]">
-                                {{ strtoupper(substr(Auth::user()->name, 0, 2)) }}
+                        <button x-data="{ imgError: false }" class="flex items-center gap-2 p-1.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition text-xs font-semibold text-gray-700">
+                            @if ($navHasPhoto)
+                                <img x-show="!imgError"
+                                     src="{{ $navUser->profile_photo_url }}"
+                                     alt="{{ $navUser->name }}"
+                                     x-on:error="imgError = true"
+                                     class="w-7 h-7 rounded-lg object-cover border border-indigo-200 bg-white shrink-0">
+                            @endif
+                            <div @if ($navHasPhoto) x-show="imgError" x-cloak @endif
+                                 class="w-7 h-7 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-[11px] shrink-0 select-none">
+                                {{ $navInitials }}
                             </div>
-                            <span class="hidden md:inline-block max-w-[120px] truncate">{{ Auth::user()->name }}</span>
+                            <span class="hidden md:inline-block max-w-[120px] truncate">{{ $navUser->name }}</span>
                             <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                             </svg>
@@ -353,8 +410,8 @@
 
                     <x-slot name="content">
                         <div class="px-4 py-2 border-b border-gray-100">
-                            <p class="text-xs font-bold text-gray-900 truncate">{{ Auth::user()->name }}</p>
-                            <p class="text-[10px] text-gray-500 truncate">{{ Auth::user()->email }}</p>
+                            <p class="text-xs font-bold text-gray-900 truncate">{{ $navUser->name }}</p>
+                            <p class="text-[10px] text-gray-500 truncate">{{ $navUser->email }}</p>
                         </div>
 
                         <x-dropdown-link :href="route('profile.edit')">

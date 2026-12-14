@@ -522,9 +522,19 @@
                                             </div>
                                         </div>
 
-                                        {{-- AVATAR INSIAL NAMA DRIVER --}}
-                                        <div class="w-12 h-12 rounded-xl bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-base flex items-center justify-center shrink-0"
-                                            x-text="d.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                        {{-- FOTO PROFIL / AVATAR INISIAL DRIVER --}}
+                                        <div x-data="{ imgError: false }" class="shrink-0">
+                                            <template x-if="d.profile_photo && !imgError">
+                                                <img :src="d.profile_photo_url"
+                                                     :alt="d.name"
+                                                     x-on:error="imgError = true"
+                                                     class="w-12 h-12 rounded-xl object-cover border border-indigo-200 bg-indigo-50">
+                                            </template>
+                                            <template x-if="!d.profile_photo || imgError">
+                                                <div class="w-12 h-12 rounded-xl bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-base flex items-center justify-center"
+                                                     x-text="(d.name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                                </div>
+                                            </template>
                                         </div>
 
                                         {{-- RINCIAN INFORMASI DRIVER --}}

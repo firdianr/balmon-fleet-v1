@@ -100,17 +100,19 @@ class BookingController extends Controller
         // 2. Data Master Driver & Pegawai Non-Driver
         $primaryDrivers = User::where('role', 'driver')
             ->orderBy('name', 'asc')
-            ->get(['id', 'name', 'role']);
-            
+            ->get(['id', 'name', 'slug', 'role', 'profile_photo', 'updated_at']);
+
         $nonDrivers = User::where('role', '!=', 'driver')
             ->orderBy('name', 'asc')
-            ->get(['id', 'name', 'role']);
-            
+            ->get(['id', 'name', 'slug', 'role', 'profile_photo', 'updated_at']);
+
         $availableDrivers = $primaryDrivers->concat($nonDrivers)->map(function ($d) {
             return [
-                'id'   => $d->id,
-                'name' => $d->name,
-                'role' => $d->role,
+                'id'                => $d->id,
+                'name'              => $d->name,
+                'role'              => $d->role,
+                'profile_photo'     => $d->profile_photo,
+                'profile_photo_url' => $d->profile_photo_url,
             ];
         });
 
@@ -179,6 +181,7 @@ class BookingController extends Controller
     public function create()
     {
         $users = User::whereIn('role', ['admin_lap', 'pegawai', 'driver', 'admin_app', 'approver'])
+            ->where('is_active', true)
             ->orderBy('name', 'asc')
             ->get(['id', 'name', 'nip', 'jabatan', 'role']);
 
@@ -206,6 +209,7 @@ class BookingController extends Controller
         $draftBooking->load(['user', 'vehicle', 'driver']);
 
         $users = User::whereIn('role', ['admin_lap', 'pegawai', 'driver', 'admin_app', 'approver'])
+            ->where('is_active', true)
             ->orderBy('name', 'asc')
             ->get(['id', 'name', 'nip', 'jabatan', 'role']);
 
@@ -564,11 +568,17 @@ class BookingController extends Controller
 
     public function show(Booking $booking)
     {
-        // 1. Eager load relasi lengkap untuk detail & modal operasional
+        // 1. Eager load relasi lengkap untuk detail, timeline audit, & modal operasional
         $booking->load([
             'user',
             'vehicle.checklists',
             'driver',
+            'allocator',
+            'approver',
+            'returnChecker',
+            'returnApprover',
+            'rejector',
+            'canceler',
             'log',
             'signatures.user',
             'checklists' => function ($query) {
@@ -589,34 +599,66 @@ class BookingController extends Controller
             ->when($logId, fn($c) => $c->where('vehicle_log_id', $logId))
             ->first() ?? $booking->checklists->where('type', 'end')->last();
 
-        // 2. Data Master Driver & Pegawai Non-Driver
+        // 2. Data Master Driver & Pegawai Non-Driver (termasuk kolom profile_photo)
         $primaryDrivers = User::where('role', 'driver')
             ->orderBy('name', 'asc')
-            ->get(['id', 'name', 'role']);
+            ->get(['id', 'name', 'slug', 'role', 'phone', 'department', 'profile_photo', 'updated_at']);
 
         $nonDrivers = User::where('role', '!=', 'driver')
             ->orderBy('name', 'asc')
-            ->get(['id', 'name', 'role']);
+            ->get(['id', 'name', 'slug', 'role', 'phone', 'department', 'profile_photo', 'updated_at']);
+
+        $allUsersById = $primaryDrivers->concat($nonDrivers)->keyBy('id');
 
         $availableDrivers = $primaryDrivers->concat($nonDrivers)->map(function ($d) {
             return [
-                'id'   => $d->id,
-                'name' => $d->name,
-                'role' => $d->role,
+                'id'                => $d->id,
+                'name'              => $d->name,
+                'role'              => $d->role,
+                'phone'             => $d->phone,
+                'profile_photo'     => $d->profile_photo,
+                'profile_photo_url' => $d->profile_photo_url,
             ];
         });
 
-        // 3. Data Master Kendaraan Non-Maintenance
+        // Data lengkap anggota tim (participants) beserta foto profil untuk card & modal
+        $participantIds = collect(is_array($booking->participants)
+            ? $booking->participants
+            : (json_decode((string) $booking->participants, true) ?? []))
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->unique()
+            ->values();
+
+        $participantsUsers = $participantIds
+            ->map(fn ($id) => $allUsersById->get($id))
+            ->filter()
+            ->values();
+
+        $booking->setAttribute('participants_users', $participantsUsers->map(fn ($u) => [
+            'id'                => $u->id,
+            'name'              => $u->name,
+            'role'              => $u->role,
+            'phone'             => $u->phone,
+            'department'        => $u->department,
+            'profile_photo'     => $u->profile_photo,
+            'profile_photo_url' => $u->profile_photo_url,
+        ])->values());
+
+        // 3. Susun Riwayat Aktivitas & Timestamps Tiap Tahapan
+        $timelineEvents = $this->buildBookingTimeline($booking, $startChecklist, $endChecklist, $allUsersById);
+
+        // 4. Data Master Kendaraan Non-Maintenance
         $availableVehicles = Vehicle::where('status', '!=', 'maintenance')
             ->orderBy('code', 'asc')
-            ->get(['id', 'brand', 'model', 'type', 'drivetrain', 'plate_number', 'code', 'photo']);
+            ->get(['id', 'brand', 'model', 'type', 'drivetrain', 'capacity', 'plate_number', 'code', 'photo']);
 
-        // 4. Data Master Checklist Aktif (JSON Snapshot)
+        // 5. Data Master Checklist Aktif (JSON Snapshot)
         $masterChecklists = MasterChecklist::active()
             ->get(['id', 'name', 'category', 'sort_order'])
             ->toArray();
 
-        // 5. Dataset Jadwal Booking Aktif (Kecuali booking yang sedang dibuka)
+        // 6. Dataset Jadwal Booking Aktif (Kecuali booking yang sedang dibuka)
         $activeBookings = Booking::whereIn('status', [
                 'waiting',
                 'approved',
@@ -640,7 +682,7 @@ class BookingController extends Controller
                 ];
             });
 
-        // 6. Dataset Ketidakhadiran Driver (Terbuka/Aktif & Approved)
+        // 7. Dataset Ketidakhadiran Driver (Terbuka/Aktif & Approved)
         $attendances = DriverAttendance::where('process_status', 'approved')
             ->where('end_date', '>=', Carbon::today())
             ->get(['id', 'user_id', 'start_date', 'end_date', 'status'])
@@ -658,6 +700,8 @@ class BookingController extends Controller
             'booking',
             'startChecklist',
             'endChecklist',
+            'participantsUsers',
+            'timelineEvents',
             'availableVehicles',
             'availableDrivers',
             'primaryDrivers',
@@ -666,6 +710,194 @@ class BookingController extends Controller
             'attendances',
             'masterChecklists'
         ));
+    }
+
+    /**
+     * Helper: Menyusun daftar tahapan kronologis (timestamps, pelaku, dan catatan tiap peran)
+     */
+    private function buildBookingTimeline(Booking $booking, $startChecklist, $endChecklist, $usersById): array
+    {
+        $log           = $booking->log;
+        $rawCondNotes  = $log?->condition_notes;
+        $condNotes     = is_array($rawCondNotes) ? $rawCondNotes : (json_decode((string) $rawCondNotes, true) ?? []);
+
+        $sigFormPemohon  = $booking->getSignature('formulir_peminjaman', 'pemohon');
+        $sigBastDepPem   = $booking->getSignature('bast_peminjaman', 'pemohon');
+        $sigFormRetPem   = $booking->getSignature('formulir_pengembalian', 'pemohon')
+                        ?? $booking->getSignature('bast_pengembalian', 'pemohon');
+
+        $startLogCreator = $startChecklist?->created_by ? ($usersById->get($startChecklist->created_by)?->name ?? null) : null;
+        $endLogCreator   = $endChecklist?->created_by ? ($usersById->get($endChecklist->created_by)?->name ?? null) : null;
+
+        $isTerminalStopped = in_array($booking->status, ['rejected', 'canceled'], true);
+
+        $stages = [
+            [
+                'key'         => 'submitted',
+                'title'       => 'Pengajuan Permohonan',
+                'role_label'  => 'Pemohon',
+                'actor'       => $booking->user?->name ?? '-',
+                'timestamp'   => $sigFormPemohon?->signed_at ?? $booking->created_at,
+                'note'        => $booking->vehicle_requirements,
+                'note_label'  => 'Kebutuhan Armada',
+                'meta'        => null,
+                'is_done'     => true,
+                'wait_status' => null,
+            ],
+            [
+                'key'         => 'allocated',
+                'title'       => 'Alokasi Armada & Driver',
+                'role_label'  => 'Admin Lapangan',
+                'actor'       => $booking->allocator?->name,
+                'timestamp'   => $booking->allocated_at,
+                'note'        => ($booking->status === 'rejected' && !$booking->allocated_at) ? null : $booking->admin_note,
+                'note_label'  => 'Catatan Admin Lapangan',
+                'meta'        => $booking->vehicle ? ($booking->vehicle->brand . ' ' . $booking->vehicle->model . ' (' . $booking->vehicle->plate_number . ')') : null,
+                'is_done'     => !is_null($booking->allocated_at),
+                'wait_status' => 'pending',
+            ],
+            [
+                'key'         => 'approved',
+                'title'       => 'Persetujuan Peminjaman',
+                'role_label'  => 'Pejabat Penyetuju',
+                'actor'       => $booking->approver?->name,
+                'timestamp'   => $booking->approved_at,
+                'note'        => ($booking->status === 'rejected' && !$booking->approved_at) ? null : $booking->approver_note,
+                'note_label'  => 'Catatan Approver',
+                'meta'        => null,
+                'is_done'     => !is_null($booking->approved_at),
+                'wait_status' => 'waiting',
+            ],
+            [
+                'key'         => 'trip_started',
+                'title'       => 'Log & Checklist Keberangkatan',
+                'role_label'  => 'Driver / Petugas',
+                'actor'       => $startLogCreator ?? $booking->driver?->name ?? $booking->user?->name,
+                'timestamp'   => $log?->checked_out_at ?? $startChecklist?->created_at,
+                'note'        => $condNotes['start'] ?? $startChecklist?->notes,
+                'note_label'  => 'Catatan Kondisi Awal',
+                'meta'        => $log?->start_fuel_level ? ('BBM Awal: ' . $log->start_fuel_level) : null,
+                'is_done'     => !is_null($log?->checked_out_at) || !is_null($startChecklist),
+                'wait_status' => 'approved',
+            ],
+            [
+                'key'         => 'on_trip',
+                'title'       => 'TTD Serah Terima Keberangkatan',
+                'role_label'  => 'Pemohon',
+                'actor'       => $sigBastDepPem?->user?->name ?? $booking->user?->name,
+                'timestamp'   => $sigBastDepPem?->signed_at,
+                'note'        => null,
+                'note_label'  => null,
+                'meta'        => null,
+                'is_done'     => !is_null($sigBastDepPem?->signed_at) || in_array($booking->status, ['on_trip', 'trip_completed', 'returned', 'checked', 'completed'], true),
+                'wait_status' => 'trip_started',
+            ],
+            [
+                'key'         => 'trip_completed',
+                'title'       => 'Log & Checklist Kepulangan',
+                'role_label'  => 'Driver / Petugas',
+                'actor'       => $endLogCreator ?? $booking->driver?->name ?? $booking->user?->name,
+                'timestamp'   => $log?->checked_in_at ?? $endChecklist?->created_at,
+                'note'        => $condNotes['end'] ?? $endChecklist?->notes,
+                'note_label'  => 'Catatan Kondisi Kepulangan',
+                'meta'        => $log?->end_fuel_level ? ('BBM Akhir: ' . $log->end_fuel_level) : null,
+                'is_done'     => !is_null($log?->checked_in_at) || !is_null($endChecklist),
+                'wait_status' => 'on_trip',
+            ],
+            [
+                'key'         => 'returned',
+                'title'       => 'TTD Serah Terima Pengembalian',
+                'role_label'  => 'Pemohon',
+                'actor'       => $sigFormRetPem?->user?->name ?? $booking->user?->name,
+                'timestamp'   => $sigFormRetPem?->signed_at,
+                'note'        => null,
+                'note_label'  => null,
+                'meta'        => $booking->return_letter_number ? ('No. ST Susulan: ' . $booking->return_letter_number) : null,
+                'is_done'     => !is_null($sigFormRetPem?->signed_at) || in_array($booking->status, ['returned', 'checked', 'completed'], true),
+                'wait_status' => 'trip_completed',
+            ],
+            [
+                'key'         => 'checked',
+                'title'       => 'Verifikasi Fisik Kepulangan',
+                'role_label'  => 'Admin Lapangan',
+                'actor'       => $booking->returnChecker?->name,
+                'timestamp'   => $booking->returned_checked_at,
+                'note'        => $log?->admin_verification_notes,
+                'note_label'  => 'Catatan Verifikasi Fisik',
+                'meta'        => null,
+                'is_done'     => !is_null($booking->returned_checked_at),
+                'wait_status' => 'returned',
+            ],
+            [
+                'key'         => 'completed',
+                'title'       => 'Pengesahan Akhir BAST Pengembalian',
+                'role_label'  => 'Pejabat Penyetuju',
+                'actor'       => $booking->returnApprover?->name,
+                'timestamp'   => $booking->returned_approved_at,
+                'note'        => $booking->return_approver_note,
+                'note_label'  => 'Catatan Pengesahan Akhir',
+                'meta'        => null,
+                'is_done'     => !is_null($booking->returned_approved_at),
+                'wait_status' => 'checked',
+            ],
+        ];
+
+        $events = [];
+        foreach ($stages as $stage) {
+            if ($isTerminalStopped && !$stage['is_done']) {
+                continue;
+            }
+
+            $state = 'upcoming';
+            if ($stage['is_done']) {
+                $state = 'done';
+            } elseif ($booking->status === $stage['wait_status']) {
+                $state = 'current';
+            }
+
+            $events[] = [
+                'title'      => $stage['title'],
+                'role_label' => $stage['role_label'],
+                'actor'      => $stage['actor'],
+                'timestamp'  => $stage['timestamp'],
+                'note'       => $stage['note'],
+                'note_label' => $stage['note_label'],
+                'meta'       => $stage['meta'],
+                'state'      => $state,
+            ];
+        }
+
+        // Tambahkan node akhir jika permohonan DITOLAK atau DIBATALKAN
+        if ($booking->status === 'rejected') {
+            $rejectReason = $booking->approver_note ?: $booking->admin_note;
+            $rejectRole   = $booking->rejector?->role === 'approver'
+                ? 'Pejabat Penyetuju'
+                : ($booking->rejector ? 'Admin Lapangan' : ($booking->allocated_at ? 'Pejabat Penyetuju' : 'Admin Lapangan'));
+
+            $events[] = [
+                'title'      => 'Permohonan Ditolak',
+                'role_label' => $rejectRole,
+                'actor'      => $booking->rejector?->name ?? '-',
+                'timestamp'  => $booking->rejected_at ?? $booking->updated_at,
+                'note'       => $rejectReason,
+                'note_label' => 'Alasan Penolakan',
+                'meta'       => null,
+                'state'      => 'rejected',
+            ];
+        } elseif ($booking->status === 'canceled') {
+            $events[] = [
+                'title'      => 'Peminjaman Dibatalkan',
+                'role_label' => $booking->canceler?->role === 'pegawai' ? 'Pemohon' : 'Pengelola / Pemohon',
+                'actor'      => $booking->canceler?->name ?? $booking->user?->name ?? '-',
+                'timestamp'  => $booking->canceled_at ?? $booking->updated_at,
+                'note'       => $booking->cancel_reason,
+                'note_label' => 'Alasan Pembatalan',
+                'meta'       => null,
+                'state'      => 'canceled',
+            ];
+        }
+
+        return $events;
     }
 
     /**
@@ -808,8 +1040,10 @@ class BookingController extends Controller
 
         } else {
             $booking->update([
-                'status'     => 'rejected',
-                'admin_note' => $request->admin_note,
+                'status'      => 'rejected',
+                'admin_note'  => $request->admin_note,
+                'rejected_by' => $currentUser->id,
+                'rejected_at' => now(),
             ]);
 
             if (!empty($booking->user?->phone)) {
@@ -850,8 +1084,10 @@ class BookingController extends Controller
 
         if ($action === 'reject') {
             $booking->update([
-                'status'     => 'rejected',
-                'admin_note' => $note,
+                'status'        => 'rejected',
+                'approver_note' => $note,
+                'rejected_by'   => $currentUser->id,
+                'rejected_at'   => now(),
             ]);
 
             if (!empty($booking->user?->phone)) {
@@ -863,7 +1099,7 @@ class BookingController extends Controller
                 WhatsAppService::sendMessage($booking->user->phone, $msg);
             }
 
-            return redirect()->route('bookings.index')->with('success', 'Permohonan telah ditolak.');
+            return back()->with('success', 'Permohonan telah ditolak.');
         }
 
         $targetDocType = ($booking->status === 'waiting') ? 'bast_peminjaman' : 'bast_pengembalian';
@@ -872,10 +1108,10 @@ class BookingController extends Controller
         if ($booking->status === 'waiting') {
             DB::transaction(function () use ($booking, $request, $currentUser, $note, $targetDocType) {
                 $booking->update([
-                    'status'      => 'approved',
-                    'approved_by' => $currentUser->id,
-                    'approved_at' => now(),
-                    'admin_note'  => $note ?? $booking->admin_note,
+                    'status'        => 'approved',
+                    'approved_by'   => $currentUser->id,
+                    'approved_at'   => now(),
+                    'approver_note' => $note ?? $booking->approver_note,
                 ]);
 
                 $this->savePrivateSignature(
@@ -914,7 +1150,7 @@ class BookingController extends Controller
                 WhatsAppService::sendMessage($booking->driver->phone, $msgDriver);
             }
 
-            return redirect()->route('bookings.index')->with('success', 'Permohonan berhasil disetujui. Armada siap digunakan.');
+            return back()->with('success', 'Permohonan berhasil disetujui. Armada siap digunakan.');
         }
 
         // TAHAP 6: PENGESAHAN AKHIR BAST PENGEMBALIAN (checked -> completed) - Semua 3 TTD Lengkap!
@@ -924,7 +1160,7 @@ class BookingController extends Controller
                     'status'               => 'completed',
                     'returned_approved_by' => $currentUser->id,
                     'returned_approved_at' => now(),
-                    'admin_note'           => $note ?? $booking->admin_note,
+                    'return_approver_note' => $note ?? $booking->return_approver_note,
                 ]);
 
                 $this->savePrivateSignature(
@@ -1002,7 +1238,7 @@ class BookingController extends Controller
                 Log::error('Gagal mengirim email BookingCompletedMail: ' . $e->getMessage());
             }
 
-            return redirect()->route('bookings.index')->with('success', 'BAST Pengembalian disahkan. Seluruh alur selesai dan email dokumen telah dikirim.');
+            return back()->with('success', 'BAST Pengembalian disahkan. Seluruh alur selesai dan email dokumen telah dikirim.');
         }
 
         return back()->withErrors(['error' => 'Status permohonan tidak valid untuk disetujui.']);
@@ -1103,7 +1339,7 @@ class BookingController extends Controller
             WhatsAppService::sendMessage($booking->user->phone, $msgPemohon);
         }
 
-        return redirect()->route('bookings.index')->with('success', 'Data keberangkatan berhasil disimpan. Menunggu penandatanganan pemohon.');
+        return back()->with('success', 'Data keberangkatan berhasil disimpan. Menunggu penandatanganan pemohon.');
     }
 
     /**
@@ -1149,7 +1385,37 @@ class BookingController extends Controller
         // Finalisasi & Enkripsi PDF BAST Peminjaman ke private storage
         DocumentArchiveService::archiveDocument($booking, 'bast_peminjaman');
 
-        return redirect()->route('bookings.index')->with('success', 'Tanda tangan keberangkatan berhasil disimpan. Perjalanan dinas resmi dimulai.');
+        return back()->with('success', 'Tanda tangan keberangkatan berhasil disimpan. Perjalanan dinas resmi dimulai.');
+    }
+
+    /**
+     * Helper: Evaluasi hasil checklist (array objek {name, is_checked} maupun key => bool)
+     */
+    private function analyzeChecklistItems(array $items): array
+    {
+        $failedItems = [];
+        $passedItems = [];
+
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $name      = (string) ($item['name'] ?? 'Item');
+            $isChecked = filter_var($item['is_checked'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            if ($isChecked) {
+                $passedItems[] = $name;
+            } else {
+                $failedItems[] = $name;
+            }
+        }
+
+        return [
+            'all_passed'   => count($items) > 0 && count($failedItems) === 0,
+            'failed_items' => $failedItems,
+            'passed_items' => $passedItems,
+        ];
     }
 
     /**
@@ -1193,7 +1459,7 @@ class BookingController extends Controller
 
         $log = $booking->log;
         if (!$log) {
-            return redirect()->back()->with('error', 'Log kendaraan tidak ditemukan.');
+            return back()->with('error', 'Log kendaraan tidak ditemukan.');
         }
 
         // 4. Upload File Foto BBM Akhir & Bukti Cuci
@@ -1230,7 +1496,9 @@ class BookingController extends Controller
         }
 
         // Jika ada insiden dilaporkan atau ada item checklist bernilai false
-        $isVehicleDamaged = $hasFailedChecklist || filter_var($request->input('has_incident'), FILTER_VALIDATE_BOOLEAN);
+        $checklistEval      = $this->analyzeChecklistItems($items);
+        $hasFailedChecklist = !$checklistEval['all_passed'];
+        $isVehicleDamaged   = $hasFailedChecklist || filter_var($request->input('has_incident'), FILTER_VALIDATE_BOOLEAN);
 
         // 6. Jalankan DB Transaction
         DB::transaction(function () use ($request, $booking, $log, $validated, $currentUser, $items, $endPhotoPath, $washReceiptPath, $uploadedEndConditionPhotos, $isVehicleDamaged) {
@@ -1304,7 +1572,7 @@ class BookingController extends Controller
             $successMessage .= ' Status kendaraan otomatis diubah menjadi Maintenance karena terdapat kendala fisik/kerusakan.';
         }
 
-        return redirect()->back()->with('success', $successMessage);
+        return back()->with('success', $successMessage);
     }
 
     /**
@@ -1397,7 +1665,7 @@ class BookingController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', 'Pengembalian kendaraan dan dokumen berhasil disahkan.');
+        return back()->with('success', 'Pengembalian kendaraan dan dokumen berhasil disahkan.');
     }
 
     /**
@@ -1425,34 +1693,64 @@ class BookingController extends Controller
             'signature.required' => 'Tanda tangan verifikasi Admin Lapangan wajib dibubuhkan.',
         ]);
 
-        $items = json_decode($validated['items'], true);
-        if (!is_array($items)) {
-            return back()->withInput()->withErrors(['items' => 'Format data checklist tidak valid.']);
+        $adminItems = json_decode($validated['items'], true);
+        if (!is_array($adminItems) || empty($adminItems)) {
+            return back()->withInput()->withErrors(['items' => 'Format atau isi data checklist tidak valid.']);
         }
 
-        $hasFailedChecklist = false;
-        foreach ($items as $key => $value) {
-            if ($value === false || $value === 0 || $value === 'false' || $value === '0') {
-                $hasFailedChecklist = true;
-                break;
-            }
-        }
+        // 1. Evaluasi item checklist hasil verifikasi Admin Lapangan
+        $adminEval          = $this->analyzeChecklistItems($adminItems);
+        $hasFailedChecklist = !$adminEval['all_passed'];
 
-        $hasLogIncident = false;
+        // 2. Ambil data checklist 'end' sebelumnya & catatan eksisting dari trip_checklists.notes
+        $existingEndChecklist = $booking->checklists()->where('type', 'end')->first();
+        $driverItems          = is_array($existingEndChecklist?->items) ? $existingEndChecklist->items : [];
+        $driverEval           = $this->analyzeChecklistItems($driverItems);
+
+        $logNotes = [];
         if ($booking->log && !empty($booking->log->condition_notes)) {
-            $logNotes = is_array($booking->log->condition_notes) 
-                ? $booking->log->condition_notes 
-                : json_decode($booking->log->condition_notes, true);
-            
-            if (!empty($logNotes['end'])) {
-                $hasLogIncident = true;
-            }
+            $logNotes = is_array($booking->log->condition_notes)
+                ? $booking->log->condition_notes
+                : (json_decode($booking->log->condition_notes, true) ?? []);
         }
 
-        $isVehicleDamaged = $hasFailedChecklist || $hasLogIncident;
+        $existingNote = trim((string) ($existingEndChecklist?->notes ?? ($logNotes['end'] ?? '')));
+        $adminNote    = trim((string) ($validated['admin_verification_notes'] ?? ''));
 
-        DB::transaction(function () use ($booking, $currentUser, $request, $validated, $items, $isVehicleDamaged) {
-            // 1. Simpan TTD baru Admin Lapangan ke private storage & hapus TTD lama
+        // Wajib isi catatan jika ada item is_checked = false dan belum ada catatan dari driver maupun admin
+        if ($hasFailedChecklist && $existingNote === '' && $adminNote === '') {
+            throw ValidationException::withMessages([
+                'admin_verification_notes' => 'Catatan verifikasi wajib diisi karena terdapat item checklist bermasalah (' . implode(', ', $adminEval['failed_items']) . ').',
+            ]);
+        }
+
+        // 3. Tentukan status akhir kendaraan: maintenance jika ada is_checked = false, available jika semua true
+        $isVehicleDamaged    = $hasFailedChecklist;
+        $targetVehicleStatus = $isVehicleDamaged ? 'maintenance' : 'available';
+
+        // Susun catatan audit selisih antara Complete Trip vs Verify Return
+        $verificationNotes = $adminNote;
+        if ($driverEval['all_passed'] && !$adminEval['all_passed']) {
+            $diffNote = '[Temuan Verifikasi Admin] Item bermasalah: ' . implode(', ', $adminEval['failed_items']) . '.';
+            $verificationNotes = trim($verificationNotes . ' ' . $diffNote);
+        } elseif (!$driverEval['all_passed'] && $adminEval['all_passed']) {
+            $diffNote = '[Koreksi Verifikasi Admin] Seluruh item dinyatakan lengkap/baik saat pemeriksaan fisik.';
+            $verificationNotes = trim($verificationNotes . ' ' . $diffNote);
+        }
+
+        DB::transaction(function () use (
+            $booking,
+            $currentUser,
+            $request,
+            $adminItems,
+            $existingEndChecklist,
+            $existingNote,
+            $logNotes,
+            $verificationNotes,
+            $isVehicleDamaged,
+            $targetVehicleStatus
+        ) {
+            // 1. Simpan TTD Admin Lapangan
             $this->savePrivateSignature(
                 $request,
                 $booking,
@@ -1469,16 +1767,26 @@ class BookingController extends Controller
                 'returned_checked_at' => now(),
             ]);
 
-            // 3. Update / Create Checklist Kepulangan Snapshot JSON
-            $endChecklist = $booking->checklists()->where('type', 'end')->first();
+            // 3. Sinkronkan trip_checklists (kolom items, is_washed, dan notes)
+            if ($isVehicleDamaged) {
+                $finalNote = collect([$existingNote, $verificationNotes])
+                    ->filter(fn ($text) => trim((string) $text) !== '')
+                    ->unique()
+                    ->implode(' | ');
+            } else {
+                $finalNote = $existingNote !== ''
+                    ? $existingNote . ' (Sudah dikoreksi & dinyatakan layak oleh Admin Lapangan)'
+                    : null;
+            }
 
             $checklistData = [
-                'items'     => $items,
+                'items'     => $adminItems,
                 'is_washed' => $request->boolean('is_washed'),
+                'notes'     => $finalNote ?: null,
             ];
 
-            if ($endChecklist) {
-                $endChecklist->update($checklistData);
+            if ($existingEndChecklist) {
+                $existingEndChecklist->update($checklistData);
             } else {
                 TripChecklist::create(array_merge($checklistData, [
                     'booking_id'     => $booking->id,
@@ -1489,29 +1797,47 @@ class BookingController extends Controller
                 ]));
             }
 
-            // 4. Update Vehicle Log Verifikasi Admin
+            // 4. Sinkronkan vehicle_logs
             if ($booking->log) {
+                $logNotes['end'] = $isVehicleDamaged ? ($finalNote ?: null) : null;
+
                 $booking->log->update([
                     'is_verified_by_admin'     => true,
-                    'admin_verification_notes' => $validated['admin_verification_notes'] ?? null,
+                    'admin_verification_notes' => $verificationNotes ?: null,
+                    'condition_notes'          => $logNotes,
                 ]);
             }
 
-            // 5. Update Status Vehicle
+            // 5. Update status kendaraan di tabel vehicles
             if ($booking->vehicle) {
                 $booking->vehicle->update([
-                    'status' => $isVehicleDamaged ? 'maintenance' : 'available'
+                    'status' => $targetVehicleStatus,
                 ]);
             }
         });
 
+        // 6. Cek jadwal booking berikutnya jika kendaraan masuk maintenance
+        $affectedUpcomingCount = 0;
+        if ($isVehicleDamaged && $booking->vehicle_id) {
+            $affectedUpcomingCount = Booking::where('vehicle_id', $booking->vehicle_id)
+                ->where('id', '!=', $booking->id)
+                ->whereIn('status', ['waiting', 'approved'])
+                ->where('end_date', '>=', now())
+                ->count();
+        }
+
+        // 7. Kirim Notifikasi WA ke Approver
         $approverPhones = User::where('role', 'approver')->pluck('phone')->filter()->toArray();
         if (!empty($approverPhones)) {
+            $statusLabel = $isVehicleDamaged
+                ? 'BUTUH MAINTENANCE (' . implode(', ', $adminEval['failed_items']) . ')'
+                : 'LULUS / LAYAK PAKAI (AVAILABLE)';
+
             $msgApprover = "🏁 *PEMERIKSAAN PENGEMBALIAN ARMADA SELESAI*\n\n"
                 . "No. Surat: *" . $booking->letter_number . "*\n"
                 . "Pemohon: *" . ($booking->user->name ?? '-') . "*\n\n"
-                . "Pemeriksaan fisik oleh Koordinator telah SELESAI.\n"
-                . "Status Fisik Kendaraan: *" . ($isVehicleDamaged ? 'BUTUH MAINTENANCE / KENDALA' : 'LULUS (AVAILABLE)') . "*\n\n"
+                . "Pemeriksaan fisik oleh Admin Lapangan telah SELESAI.\n"
+                . "Status Fisik Kendaraan: *" . $statusLabel . "*\n\n"
                 . "Mohon periksa BAST Pengembalian dan berikan pengesahan akhir.";
 
             try {
@@ -1523,12 +1849,15 @@ class BookingController extends Controller
 
         $successMsg = 'Hasil verifikasi fisik dan tanda tangan berhasil disesuaikan.';
         if ($isVehicleDamaged) {
-            $successMsg .= ' Status kendaraan diset ke Maintenance karena terdapat checklist false/kendala fisik.';
+            $successMsg .= ' Status kendaraan diset ke Maintenance (' . implode(', ', $adminEval['failed_items']) . ').';
+            if ($affectedUpcomingCount > 0) {
+                $successMsg .= " Perhatian: Terdapat {$affectedUpcomingCount} jadwal peminjaman berikutnya yang menggunakan unit ini dan perlu dialihkan (reassign).";
+            }
         } else {
-            $successMsg .= ' Kendaraan telah terverifikasi aman dan status dialihkan ke Available.';
+            $successMsg .= ' Seluruh checklist terverifikasi baik dan status kendaraan diset ke Available.';
         }
 
-        return redirect()->route('bookings.index')->with('success', $successMsg);
+        return back()->with('success', $successMsg);
     }
 
     public function edit(Booking $booking)
@@ -1550,6 +1879,7 @@ class BookingController extends Controller
 
         $vehicles = Vehicle::where('status', '!=', 'maintenance')->where('type', 'monitoring')->get();
         $users = User::whereIn('role', ['admin_lap', 'pegawai', 'driver', 'admin_app', 'approver'])
+            ->where('is_active', true)
             ->orderBy('name', 'asc')
             ->get(['id', 'name', 'nip', 'jabatan', 'role']);
 
@@ -1649,7 +1979,9 @@ class BookingController extends Controller
         }
 
         if ($booking->status === 'rejected') {
-            $validated['status'] = 'pending';
+            $validated['status']      = 'pending';
+            $validated['rejected_by'] = null;
+            $validated['rejected_at'] = null;
         }
 
         DB::transaction(function () use ($booking, $validated, $request, $currentUser) {
@@ -1729,7 +2061,10 @@ class BookingController extends Controller
         }
 
         $booking->update([
-            'status' => 'canceled',
+            'status'        => 'canceled',
+            'cancel_reason' => $request->input('cancel_reason') ?: 'Dibatalkan oleh pemohon sebelum diproses.',
+            'canceled_by'   => $currentUser->id,
+            'canceled_at'   => now(),
         ]);
 
         if (!empty($booking->user?->phone)) {
@@ -1767,10 +2102,12 @@ class BookingController extends Controller
         $driverUser = $booking->driver;
 
         $booking->update([
-            'status'     => 'canceled',
-            'vehicle_id' => null,
-            'driver_id'  => null,
-            'admin_note' => 'BATAL PERSETUJUAN: ' . $request->cancel_reason,
+            'status'        => 'canceled',
+            'vehicle_id'    => null,
+            'driver_id'     => null,
+            'cancel_reason' => $request->cancel_reason,
+            'canceled_by'   => $currentUser->id,
+            'canceled_at'   => now(),
         ]);
 
         if (!empty($booking->user?->phone)) {

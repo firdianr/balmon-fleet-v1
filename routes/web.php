@@ -12,6 +12,7 @@ use App\Http\Controllers\DriverCalendarController;
 use App\Http\Controllers\PdfController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SearchController;
+use App\Http\Controllers\StatisticsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -49,6 +50,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/drivers/attendance/{id}', [DriverCalendarController::class, 'destroyAttendance'])->name('drivers.attendance.destroy');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::get('/users/{user}/photo', [ProfileController::class, 'showPhoto'])->name('users.photo');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
@@ -109,6 +111,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // ------------------------------------------------------------------
     Route::prefix('api/search')->name('api.search.')->group(function () {
         Route::get('/bookings', [SearchController::class, 'bookings'])->name('bookings');
+        Route::get('/draft-bookings', [SearchController::class, 'draftBookings'])->name('draft_bookings');
         Route::get('/vehicles', [SearchController::class, 'vehicles'])->name('vehicles');
         Route::get('/users', [SearchController::class, 'users'])->name('users');
     });
@@ -176,6 +179,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Penandatanganan oleh Pemohon
         Route::patch('/sign-departure', [BookingController::class, 'signDeparture'])->name('sign_departure');
         Route::patch('/sign-return', [BookingController::class, 'signReturn'])->name('sign_return');
+    });
+
+    Route::middleware(['can:view-statistics'])->prefix('statistics')->name('statistics.')->group(function () {
+        Route::get('/', [StatisticsController::class, 'index'])->name('index');
+        Route::get('/export-pdf', [StatisticsController::class, 'exportPdf'])->name('export.pdf');
+        Route::get('/export-excel', [StatisticsController::class, 'exportExcel'])->name('export.excel');
     });
 
 });

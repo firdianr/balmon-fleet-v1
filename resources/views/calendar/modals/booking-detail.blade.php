@@ -15,12 +15,29 @@
 
         <template x-if="selectedDetailItem">
             <div class="p-6 space-y-3 text-xs">
-                <div class="p-3 rounded-xl border bg-gray-50 flex justify-between items-center">
-                    <div>
-                        <span class="text-[10px] font-bold uppercase block text-gray-400">Driver Bertugas</span>
-                        <p class="font-bold text-base text-gray-900" x-text="selectedDetailItem.driver_name"></p>
+                <div class="p-3 rounded-xl border bg-gray-50 flex justify-between items-center gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div x-data="{ imgError: false }"
+                             x-effect="selectedDetailItem; imgError = false"
+                             class="shrink-0">
+                            <template x-if="selectedDetailItem.driver_photo && !imgError">
+                                <img :src="selectedDetailItem.driver_photo_url"
+                                     :alt="selectedDetailItem.driver_name"
+                                     x-on:error="imgError = true"
+                                     class="w-10 h-10 rounded-full object-cover border border-gray-300 bg-white">
+                            </template>
+                            <template x-if="!selectedDetailItem.driver_photo || imgError">
+                                <div class="w-10 h-10 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-800 font-extrabold flex items-center justify-center text-xs"
+                                     x-text="(selectedDetailItem.driver_name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                </div>
+                            </template>
+                        </div>
+                        <div class="min-w-0">
+                            <span class="text-[10px] font-bold uppercase block text-gray-400">Driver Bertugas</span>
+                            <p class="font-bold text-base text-gray-900 truncate" x-text="selectedDetailItem.driver_name"></p>
+                        </div>
                     </div>
-                    <span class="px-2 py-1 text-[10px] font-bold uppercase text-white rounded-lg" :class="getBookingStatusBg(selectedDetailItem.status)" x-text="selectedDetailItem.status"></span>
+                    <span class="px-2 py-1 text-[10px] font-bold uppercase text-white rounded-lg shrink-0" :class="getBookingStatusBg(selectedDetailItem.status)" x-text="selectedDetailItem.status"></span>
                 </div>
 
                 <div class="grid grid-cols-2 gap-2 border-b pb-2">

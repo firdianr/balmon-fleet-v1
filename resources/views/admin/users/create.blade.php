@@ -28,15 +28,32 @@
 
     <div class="py-8" x-data="{ 
         showConfirmModal: false,
+        photoPreview: null,
         formData: {
-            name: '{{ old('name') }}',
-            nip: '{{ old('nip') }}',
-            pangkat: '{{ old('pangkat') }}',
-            jabatan: '{{ old('jabatan') }}',
-            department: '{{ old('department') }}',
-            email: '{{ old('email') }}',
-            phone: '{{ old('phone') }}',
-            role: '{{ old('role') }}'
+            name: @js(old('name', '')),
+            nip: @js(old('nip', '')),
+            pangkat: @js(old('pangkat', '')),
+            jabatan: @js(old('jabatan', '')),
+            department: @js(old('department', '')),
+            email: @js(old('email', '')),
+            phone: @js(old('phone', '')),
+            role: @js(old('role', '')),
+            is_active: {{ old('is_active', '1') == '1' ? 'true' : 'false' }},
+            hasPhoto: false
+        },
+        handlePhotoChange(event) {
+            const file = event.target.files[0];
+            if (file) {
+                this.photoPreview = URL.createObjectURL(file);
+                this.formData.hasPhoto = true;
+            }
+        },
+        clearPhoto() {
+            this.photoPreview = null;
+            this.formData.hasPhoto = false;
+            if (this.$refs.photoInput) {
+                this.$refs.photoInput.value = '';
+            }
         },
         getRoleLabel(role) {
             const labels = {
@@ -56,7 +73,7 @@
 
             {{-- KARTU FORMULIR TAMBAH USER --}}
             <div class="bg-white p-6 sm:p-8 rounded-xl border border-gray-200 shadow-sm">
-                <form x-ref="addUserForm" action="{{ route('admin_app.users.store') }}" method="POST" @submit.prevent="showConfirmModal = true" class="space-y-6">
+                <form x-ref="addUserForm" action="{{ route('admin_app.users.store') }}" method="POST" enctype="multipart/form-data" @submit.prevent="showConfirmModal = true" class="space-y-6">
                     @csrf
 
                     {{-- 1. IDENTITAS & KEPEGAWAIAN --}}
@@ -69,6 +86,41 @@
                             <span>Identitas & Data Kepegawaian</span>
                         </h3>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {{-- FOTO PROFIL (OPSIONAL) --}}
+                            <div class="sm:col-span-2 p-4 bg-gray-50/80 border border-gray-200 rounded-xl flex flex-col sm:flex-row sm:items-center gap-4">
+                                <div class="shrink-0">
+                                    <template x-if="photoPreview">
+                                        <img :src="photoPreview" alt="Pratinjau Foto" class="w-16 h-16 rounded-full object-cover border-2 border-indigo-200 shadow-2xs">
+                                    </template>
+                                    <template x-if="!photoPreview">
+                                        <div class="w-16 h-16 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold text-lg border border-indigo-200">
+                                            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 fill-none stroke-current stroke-1.5" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                                                <circle cx="12" cy="7" r="4"/>
+                                            </svg>
+                                        </div>
+                                    </template>
+                                </div>
+
+                                <div class="flex-1 space-y-1.5">
+                                    <label class="block text-sm font-bold text-gray-700">Foto Profil <span class="text-xs font-normal text-gray-400">(Opsional)</span></label>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <label class="px-3.5 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold cursor-pointer shadow-2xs transition">
+                                            <span>Pilih Foto</span>
+                                            <input type="file" name="profile_photo" x-ref="photoInput" accept="image/jpeg,image/png,image/webp" class="hidden" @change="handlePhotoChange($event)">
+                                        </label>
+                                        <button type="button" x-show="photoPreview" @click="clearPhoto()" x-cloak
+                                                class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition">
+                                            Hapus Pilihan
+                                        </button>
+                                    </div>
+                                    <p class="text-[11px] text-gray-500">Format JPG, JPEG, PNG, atau WEBP (Maks. 2 MB). Disimpan aman di direktori private.</p>
+                                    @error('profile_photo')
+                                        <p class="text-xs text-red-600 font-semibold">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                            </div>
+
                             {{-- NAMA LENGKAP --}}
                             <div class="sm:col-span-2">
                                 <label class="block text-sm font-bold text-gray-700">Nama Lengkap & Gelar <span class="text-red-500">*</span></label>
@@ -274,6 +326,27 @@
                                     <p class="mt-1 text-xs text-red-600 font-semibold">{{ $message }}</p>
                                 @enderror
                             </div>
+
+                            {{-- STATUS AKTIF AKUN --}}
+                            <div class="sm:col-span-2 pt-2">
+                                <input type="hidden" name="is_active" value="0">
+                                <label class="flex items-center justify-between p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 cursor-pointer hover:bg-gray-50 transition">
+                                    <div>
+                                        <span class="block text-sm font-bold text-gray-800">Status Akun Aktif</span>
+                                        <span class="block text-xs text-gray-500">Jika dinonaktifkan, pengguna tidak dapat masuk (login) ke dalam sistem.</span>
+                                    </div>
+                                    <div class="flex items-center gap-2.5 shrink-0">
+                                        <span class="text-xs font-extrabold uppercase px-2 py-0.5 rounded-full border"
+                                              :class="formData.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'"
+                                              x-text="formData.is_active ? 'AKTIF' : 'NONAKTIF'"></span>
+                                        <input type="checkbox" name="is_active" value="1" x-model="formData.is_active"
+                                               class="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                    </div>
+                                </label>
+                                @error('is_active')
+                                    <p class="mt-1 text-xs text-red-600 font-semibold">{{ $message }}</p>
+                                @enderror
+                            </div>
                         </div>
                     </div>
 
@@ -329,6 +402,10 @@
                     
                     {{-- RINGKASAN DATA (URUT SESUAI FORM) --}}
                     <div class="bg-gray-50 p-4 rounded-lg border border-gray-200 text-sm space-y-2.5">
+                        <div class="flex justify-between">
+                            <span class="text-gray-500 text-xs font-semibold">Foto Profil:</span>
+                            <span class="font-medium text-gray-800 text-xs" x-text="formData.hasPhoto ? 'Terlampir (Foto baru)' : 'Avatar Inisial Otomatis'"></span>
+                        </div>
                         <div class="flex justify-between border-b border-gray-200 pb-1.5">
                             <span class="text-gray-500 text-xs font-semibold">Nama Lengkap:</span>
                             <span class="font-bold text-gray-900" x-text="formData.name || '-'"></span>
@@ -356,6 +433,12 @@
                         <div class="flex justify-between">
                             <span class="text-gray-500 text-xs font-semibold">Role / Hak Akses:</span>
                             <span class="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs border border-indigo-200" x-text="getRoleLabel(formData.role)"></span>
+                        </div>
+                        <div class="flex justify-between border-b border-gray-200 pb-1.5">
+                            <span class="text-gray-500 text-xs font-semibold">Status Akun:</span>
+                            <span class="font-bold px-2 py-0.5 rounded text-xs border"
+                                  :class="formData.is_active ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200'"
+                                  x-text="formData.is_active ? 'Aktif' : 'Nonaktif'"></span>
                         </div>
                     </div>
 

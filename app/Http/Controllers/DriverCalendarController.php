@@ -31,19 +31,21 @@ class DriverCalendarController extends Controller
 
         $events = $bookingQuery->get()->map(function ($b) {
             return [
-                'id'            => $b->id,
-                'type'          => 'booking',
-                'driver_id'     => $b->driver_id,
-                'driver_name'   => $b->driver->name ?? 'Driver',
-                'user_name'     => $b->user->name ?? '-',
-                'department'    => $b->user->department ?? '-',
-                'vehicle_name'  => $b->vehicle ? ($b->vehicle->brand . ' ' .$b->vehicle->model) : 'Armada Operasional',
-                'plate_number'  => $b->vehicle->plate_number ?? '-',
-                'destination'   => $b->destination,
-                'purpose'       => $b->purpose,
-                'status'        => $b->status,
-                'start_date'    => $b->start_date->format('Y-m-d'),
-                'end_date'      => $b->end_date->format('Y-m-d'),
+                'id'               => $b->id,
+                'type'             => 'booking',
+                'driver_id'        => $b->driver_id,
+                'driver_name'      => $b->driver->name ?? 'Driver',
+                'driver_photo'     => $b->driver?->profile_photo,
+                'driver_photo_url' => $b->driver?->profile_photo_url,
+                'user_name'        => $b->user->name ?? '-',
+                'department'       => $b->user->department ?? '-',
+                'vehicle_name'     => $b->vehicle ? ($b->vehicle->brand . ' ' . $b->vehicle->model) : 'Armada Operasional',
+                'plate_number'     => $b->vehicle->plate_number ?? '-',
+                'destination'      => $b->destination,
+                'purpose'          => $b->purpose,
+                'status'           => $b->status,
+                'start_date'       => $b->start_date->format('Y-m-d'),
+                'end_date'         => $b->end_date->format('Y-m-d'),
             ];
         });
 
@@ -56,19 +58,21 @@ class DriverCalendarController extends Controller
 
         $attendances = $attendanceQuery->get()->map(function ($att) {
             return [
-                'id'              => $att->id,
-                'type'            => 'attendance',
-                'driver_id'       => $att->user_id,
-                'driver_name'     => $att->driver->name ?? 'Driver',
-                'status'          => $att->status,
-                'process_status'  => $att->process_status,
-                'attachment_url'  => $att->attachment_file ? Storage::url($att->attachment_file) : null,
-                'notes'           => $att->notes ?? '-',
-                'rejection_note'  => $att->rejection_note ?? '-',
-                'created_by_name' => $att->creator->name ?? '-',
-                'action_by_name'  => $att->actionBy->name ?? '-',
-                'start_date'      => $att->start_date->format('Y-m-d'),
-                'end_date'        => $att->end_date->format('Y-m-d'),
+                'id'               => $att->id,
+                'type'             => 'attendance',
+                'driver_id'        => $att->user_id,
+                'driver_name'      => $att->driver->name ?? 'Driver',
+                'driver_photo'     => $att->driver?->profile_photo,
+                'driver_photo_url' => $att->driver?->profile_photo_url,
+                'status'           => $att->status,
+                'process_status'   => $att->process_status,
+                'attachment_url'   => $att->attachment_file ? Storage::url($att->attachment_file) : null,
+                'notes'            => $att->notes ?? '-',
+                'rejection_note'   => $att->rejection_note ?? '-',
+                'created_by_name'  => $att->creator->name ?? '-',
+                'action_by_name'   => $att->actionBy->name ?? '-',
+                'start_date'       => $att->start_date->format('Y-m-d'),
+                'end_date'         => $att->end_date->format('Y-m-d'),
             ];
         });
 

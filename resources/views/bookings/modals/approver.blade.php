@@ -57,8 +57,23 @@
             <!-- 1. INFORMASI UTAMA PEMINJAMAN -->
             <div class="bg-gray-50 p-4 rounded-xl border border-gray-200/80 grid grid-cols-2 gap-3 text-gray-800">
                 <div>
-                    <span class="text-[10px] text-gray-400 block uppercase font-bold">Pemohon Utama</span>
-                    <p class="font-bold text-gray-900" x-text="selectedBooking?.user?.name || '-'"></p>
+                    <span class="text-[10px] text-gray-400 block uppercase font-bold mb-1">Pemohon Utama</span>
+                    <div class="flex items-center gap-2 min-w-0"
+                        x-data="{ imgError: false }"
+                        x-effect="selectedBooking; imgError = false">
+                        <template x-if="selectedBooking?.user?.profile_photo && !imgError">
+                            <img :src="selectedBooking.user.profile_photo_url"
+                                :alt="selectedBooking.user.name"
+                                x-on:error="imgError = true"
+                                class="w-6 h-6 rounded-full object-cover border border-gray-200 shrink-0">
+                        </template>
+                        <template x-if="selectedBooking?.user && (!selectedBooking.user.profile_photo || imgError)">
+                            <div class="w-6 h-6 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-[10px] flex items-center justify-center shrink-0"
+                                x-text="(selectedBooking.user.name || 'U').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                            </div>
+                        </template>
+                        <p class="font-bold text-gray-900 truncate" x-text="selectedBooking?.user?.name || '-'"></p>
+                    </div>
                 </div>
                 <div>
                     <span class="text-[10px] text-gray-400 block uppercase font-bold">Tujuan Perjalanan</span>
@@ -69,8 +84,23 @@
                     <p class="font-bold text-indigo-700" x-text="selectedBooking?.vehicle ? `${selectedBooking.vehicle.brand} ${selectedBooking.vehicle.model} (${selectedBooking.vehicle.plate_number})` : '-'"></p>
                 </div>
                 <div>
-                    <span class="text-[10px] text-gray-400 block uppercase font-bold">Pengemudi Ditunjuk</span>
-                    <p class="font-bold text-gray-900" x-text="selectedBooking?.driver ? selectedBooking.driver.name : '-'"></p>
+                    <span class="text-[10px] text-gray-400 block uppercase font-bold mb-1">Pengemudi Ditunjuk</span>
+                    <div class="flex items-center gap-2 min-w-0"
+                        x-data="{ imgError: false }"
+                        x-effect="selectedBooking; imgError = false">
+                        <template x-if="selectedBooking?.driver?.profile_photo && !imgError">
+                            <img :src="selectedBooking.driver.profile_photo_url"
+                                :alt="selectedBooking.driver.name"
+                                x-on:error="imgError = true"
+                                class="w-6 h-6 rounded-full object-cover border border-gray-200 shrink-0">
+                        </template>
+                        <template x-if="selectedBooking?.driver && (!selectedBooking.driver.profile_photo || imgError)">
+                            <div class="w-6 h-6 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-700 font-extrabold text-[10px] flex items-center justify-center shrink-0"
+                                x-text="(selectedBooking.driver.name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                            </div>
+                        </template>
+                        <p class="font-bold text-gray-900 truncate" x-text="selectedBooking?.driver ? selectedBooking.driver.name : '-'"></p>
+                    </div>
                 </div>
             </div>
 
@@ -135,21 +165,29 @@
                     <button type="button" 
                             @click="showChecklistDetail = !showChecklistDetail" 
                             class="w-full flex items-center justify-between font-bold text-slate-800 text-xs border-b border-slate-200 pb-1.5 focus:outline-hidden cursor-pointer hover:text-indigo-600 transition">
-                        <span class="flex items-center gap-1.5">
+                        <span class="flex items-center gap-1.5 flex-wrap">
                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 fill-none stroke-current stroke-2 text-slate-700 shrink-0" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
                                 <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
                                 <path d="m9 14 2 2 4-4"/>
                             </svg>
                             <span x-text="approverActionType === 'waiting' ? 'Detail Kondisi Fisik Terakhir Armada' : 'Rincian Kondisi Armada'"></span>
+
+                            <!-- INDIKATOR RINGKAS SAAT COLLAPSED -->
+                            <template x-if="selectedBooking.displayChecklists.some(c => c.notes || (c.items || []).some(i => !i.is_checked))">
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                    :class="selectedBooking?.vehicle?.status === 'available' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-rose-100 text-rose-700 border border-rose-200'"
+                                    x-text="selectedBooking?.vehicle?.status === 'available' ? 'Sudah Diperbaiki' : 'Ada Catatan / Kendala'">
+                                </span>
+                            </template>
                         </span>
 
-                        <div class="flex items-center gap-1.5 text-[11px] text-indigo-600">
+                        <div class="flex items-center gap-1.5 text-[11px] text-indigo-600 shrink-0">
                             <span x-text="showChecklistDetail ? 'Sembunyikan' : 'Tampilkan Detail'"></span>
                             <svg xmlns="http://www.w3.org/2000/svg" 
-                                 class="w-4 h-4 fill-none stroke-current stroke-2 transition-transform duration-200" 
-                                 :class="showChecklistDetail ? 'rotate-180' : ''" 
-                                 viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                                class="w-4 h-4 fill-none stroke-current stroke-2 transition-transform duration-200" 
+                                :class="showChecklistDetail ? 'rotate-180' : ''" 
+                                viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="6 9 12 15 18 9"/>
                             </svg>
                         </div>
@@ -221,7 +259,7 @@
                                 </div>
 
                                 <!-- CATATAN KERUSAKAN (CONDITION NOTE) & FOTO INSIDEN -->
-                                <template x-if="chk.type === 'start' ? (selectedBooking.startNotes || selectedBooking.parsedStartPhotos.length > 0) : (selectedBooking.endNotes || selectedBooking.parsedEndPhotos.length > 0)">
+                                <template x-if="(chk.notes || (chk.type === 'start' ? selectedBooking.startNotes : selectedBooking.endNotes)) || (chk.type === 'start' ? selectedBooking.parsedStartPhotos.length > 0 : selectedBooking.parsedEndPhotos.length > 0)">
                                     <div class="p-2.5 bg-rose-50 text-rose-800 rounded-lg border border-rose-200 text-[11px] space-y-2 mt-2">
                                         <div class="flex items-center justify-between">
                                             <strong class="font-bold flex items-center gap-1 text-rose-900">
@@ -241,11 +279,12 @@
                                             </template>
                                         </div>
 
-                                        {{-- CONDITION NOTE (TEKS CATATAN DARI JSON CONDITION_NOTES) --}}
-                                        <template x-if="chk.type === 'start' ? selectedBooking.startNotes : selectedBooking.endNotes">
+                                        {{-- CONDITION NOTE (PRIORITAS DARI TRIP_CHECKLISTS.NOTES) --}}
+                                        <template x-if="chk.notes || (chk.type === 'start' ? selectedBooking.startNotes : selectedBooking.endNotes)">
                                             <div class="bg-white/70 p-2 rounded-md border border-rose-200/60">
                                                 <span class="text-[10px] text-gray-500 font-bold block mb-0.5">Catatan Fisik (Condition Note):</span>
-                                                <p x-text="chk.type === 'start' ? selectedBooking.startNotes : selectedBooking.endNotes" class="leading-relaxed font-bold text-rose-950"></p>
+                                                <p x-text="chk.notes || (chk.type === 'start' ? selectedBooking.startNotes : selectedBooking.endNotes)" 
+                                                class="leading-relaxed font-bold text-rose-950 whitespace-pre-line"></p>
                                             </div>
                                         </template>
 

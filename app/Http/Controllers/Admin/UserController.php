@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
 class UserController extends Controller
@@ -47,12 +48,28 @@ class UserController extends Controller
 
     public function index()
     {
-        // Hanya ambil kolom spesifik yang dipakai oleh tampilan tabel/kartu
-        $users = User::select(['id', 'name', 'nip', 'pangkat', 'jabatan', 'email', 'department', 'role', 'slug'])
+        $countsByRole = User::selectRaw('role, COUNT(*) as total')
+            ->groupBy('role')
+            ->pluck('total', 'role');
+
+        $roleCounts = [
+            'all'       => (int) $countsByRole->sum(),
+            'admin_app' => (int) ($countsByRole['admin_app'] ?? 0),
+            'admin_lap' => (int) ($countsByRole['admin_lap'] ?? 0),
+            'approver'  => (int) ($countsByRole['approver'] ?? 0),
+            'driver'    => (int) ($countsByRole['driver'] ?? 0),
+            'pegawai'   => (int) ($countsByRole['pegawai'] ?? 0),
+        ];
+
+        $users = User::select([
+                'id', 'name', 'nip', 'pangkat', 'jabatan',
+                'email', 'department', 'role', 'slug',
+                'is_active', 'profile_photo', 'updated_at',
+            ])
             ->orderBy('name', 'asc')
             ->paginate(10);
 
-        return view('admin.users.index', compact('users'));
+        return view('admin.users.index', compact('users', 'roleCounts'));
     }
 
     public function create()
@@ -63,23 +80,33 @@ class UserController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name'       => 'required|string|max:255',
-            'nip'        => 'nullable|string|max:20|unique:users,nip',
-            'email'      => 'required|string|email|max:255|unique:users,email',
-            'password'   => 'required|string|min:8',
-            'role'       => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
-            'phone'      => 'nullable|string|max:20',
-            'pangkat'    => 'nullable|string|max:100',
-            'jabatan'    => 'nullable|string|max:100',
-            'department' => 'nullable|string|max:200',
+            'name'          => 'required|string|max:255',
+            'nip'           => 'nullable|string|max:20|unique:users,nip',
+            'email'         => 'required|string|email|max:255|unique:users,email',
+            'password'      => 'required|string|min:8',
+            'role'          => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
+            'is_active'     => 'nullable|boolean',
+            'phone'         => 'nullable|string|max:20',
+            'pangkat'       => 'nullable|string|max:100',
+            'jabatan'       => 'nullable|string|max:100',
+            'department'    => 'nullable|string|max:200',
+            'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ], [
-            'nip.unique'     => 'NIP yang Anda masukkan sudah terdaftar pada akun lain.',
-            'email.unique'   => 'Alamat Email Dinas yang Anda masukkan sudah terdaftar.',
-            'email.required' => 'Alamat Email Dinas wajib diisi.',
-            'role.required'  => 'Role / Hak Akses wajib dipilih.',
+            'nip.unique'          => 'NIP yang Anda masukkan sudah terdaftar pada akun lain.',
+            'email.unique'        => 'Alamat Email Dinas yang Anda masukkan sudah terdaftar.',
+            'email.required'      => 'Alamat Email Dinas wajib diisi.',
+            'role.required'       => 'Role / Hak Akses wajib dipilih.',
+            'profile_photo.image' => 'Berkas foto profil harus berupa gambar.',
+            'profile_photo.mimes' => 'Format foto profil harus JPG, JPEG, PNG, atau WEBP.',
+            'profile_photo.max'   => 'Ukuran foto profil maksimal 2 MB.',
         ]);
 
-        $validated['password'] = Hash::make($validated['password']);
+        $validated['password']  = Hash::make($validated['password']);
+        $validated['is_active'] = $request->boolean('is_active', true);
+
+        if ($request->hasFile('profile_photo')) {
+            $validated['profile_photo'] = $request->file('profile_photo')->store('profile-photos', 'local');
+        }
 
         User::create($validated);
 
@@ -101,40 +128,70 @@ class UserController extends Controller
                 ->withInput();
         }
 
+        if ($isSelf && $request->has('is_active') && ! $request->boolean('is_active')) {
+            return back()
+                ->withErrors(['is_active' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.'])
+                ->withInput();
+        }
+
         $validated = $request->validate([
-            'name'       => 'required|string|max:255',
-            'nip'        => 'nullable|string|max:20|unique:users,nip,' . $user->id,
-            'email'      => 'required|string|email|max:255|unique:users,email,' . $user->id,
-            'role'       => ($isSelf ? 'nullable' : 'required') . '|in:admin_app,admin_lap,pegawai,approver,driver',
-            'phone'      => 'nullable|string|max:20',
-            'pangkat'    => 'nullable|string|max:100',
-            'jabatan'    => 'nullable|string|max:100',
-            'department' => 'nullable|string|max:200',
+            'name'          => 'required|string|max:255',
+            'nip'           => 'nullable|string|max:20|unique:users,nip,' . $user->id,
+            'email'         => 'required|string|email|max:255|unique:users,email,' . $user->id,
+            'role'          => ($isSelf ? 'nullable' : 'required') . '|in:admin_app,admin_lap,pegawai,approver,driver',
+            'is_active'     => 'nullable|boolean',
+            'password'      => 'nullable|string|min:8',
+            'phone'         => 'nullable|string|max:20',
+            'pangkat'       => 'nullable|string|max:100',
+            'jabatan'       => 'nullable|string|max:100',
+            'department'    => 'nullable|string|max:200',
+            'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ], [
-            'role.in'        => 'Role / Hak Akses yang dipilih tidak valid.',
-            'nip.unique'     => 'NIP yang Anda masukkan sudah terdaftar pada akun lain.',
-            'email.unique'   => 'Alamat Email Dinas yang Anda masukkan sudah terdaftar.',
-            'email.required' => 'Alamat Email Dinas wajib diisi.',
-            'role.required'  => 'Role / Hak Akses wajib dipilih.',
+            'role.in'             => 'Role / Hak Akses yang dipilih tidak valid.',
+            'nip.unique'          => 'NIP yang Anda masukkan sudah terdaftar pada akun lain.',
+            'email.unique'        => 'Alamat Email Dinas yang Anda masukkan sudah terdaftar.',
+            'email.required'      => 'Alamat Email Dinas wajib diisi.',
+            'role.required'       => 'Role / Hak Akses wajib dipilih.',
+            'profile_photo.image' => 'Berkas foto profil harus berupa gambar.',
+            'profile_photo.mimes' => 'Format foto profil harus JPG, JPEG, PNG, atau WEBP.',
+            'profile_photo.max'   => 'Ukuran foto profil maksimal 2 MB.',
         ]);
 
         if ($isSelf) {
-            $validated['role'] = $user->role;
+            $validated['role']      = $user->role;
+            $validated['is_active'] = true;
+        } else {
+            $validated['is_active'] = $request->boolean('is_active', (bool) $user->is_active);
         }
 
         $plainPassword = null;
         if ($request->filled('password')) {
-            $request->validate(['password' => 'string|min:8']);
             $plainPassword = $request->password;
             $validated['password'] = Hash::make($plainPassword);
+        } else {
+            unset($validated['password']);
+        }
+
+        // Hapus foto lama jika dicentang "Hapus Foto"
+        if ($request->boolean('remove_photo') && $user->profile_photo) {
+            Storage::disk('local')->delete($user->profile_photo);
+            $validated['profile_photo'] = null;
+        }
+
+        // Unggah foto profil baru ke disk 'local' (private)
+        if ($request->hasFile('profile_photo')) {
+            if ($user->profile_photo) {
+                Storage::disk('local')->delete($user->profile_photo);
+            }
+            $validated['profile_photo'] = $request->file('profile_photo')->store('profile-photos', 'local');
         }
 
         // Simpan nomor lama & isi atribut baru ke model untuk mengecek perubahan
         $oldPhone = $user->phone;
         $user->fill($validated);
 
-        // Daftar kolom yang menjadi pemicu wajib notifikasi WA
-        $triggerFields = ['password', 'email', 'role', 'phone', 'nip', 'jabatan', 'pangkat'];
+        // Daftar kolom pemicu notifikasi WhatsApp
+        $triggerFields = ['password', 'email', 'role', 'is_active', 'phone', 'nip', 'jabatan', 'pangkat'];
         $hasImportantChange = $user->isDirty($triggerFields);
 
         // Susun rincian perubahan sebelum disimpan (saat isDirty masih aktif)
@@ -143,6 +200,7 @@ class UserController extends Controller
         if ($user->isDirty('nip'))        $changes[] = "• *NIP:* " . ($user->nip ?: '-');
         if ($user->isDirty('email'))      $changes[] = "• *Email Login:* {$user->email}";
         if ($user->isDirty('role'))       $changes[] = "• *Hak Akses (Role):* " . strtoupper($user->role);
+        if ($user->isDirty('is_active'))  $changes[] = "• *Status Akun:* " . ($user->is_active ? 'AKTIF' : 'NONAKTIF');
         if ($user->isDirty('pangkat'))    $changes[] = "• *Pangkat/Gol:* " . ($user->pangkat ?: '-');
         if ($user->isDirty('jabatan'))    $changes[] = "• *Jabatan:* " . ($user->jabatan ?: '-');
         if ($user->isDirty('department')) $changes[] = "• *Unit Kerja:* " . ($user->department ?: '-');
@@ -165,11 +223,9 @@ class UserController extends Controller
                     . ($plainPassword ? "_Demi keamanan, segera ganti password Anda setelah berhasil login._\n" : "")
                     . "Jika Anda tidak merasa meminta perubahan ini, segera hubungi Admin.";
 
-                // Panggil service WA Gateway Anda di sini
                 WhatsAppService::sendMessage($user->phone, $message);
             }
 
-            // Opsional: Beri peringatan ke nomor WA lama jika nomor diganti
             if ($phoneChanged && !empty($oldPhone) && $oldPhone !== $user->phone) {
                 $alertOldPhone = "Halo *{$user->name}*,\n\n"
                     . "Nomor WhatsApp yang terhubung dengan akun *Peminjaman Kendaraan Dinas (BALMON-FLEET)* Anda baru saja diubah oleh Admin (*{$adminName}*) ke nomor baru.\n"
@@ -188,6 +244,10 @@ class UserController extends Controller
     {
         if ($user->id === Auth::id()) {
             return back()->withErrors(['error' => 'Anda tidak bisa menghapus akun sendiri!']);
+        }
+
+        if ($user->profile_photo) {
+            Storage::disk('local')->delete($user->profile_photo);
         }
 
         $user->delete();
@@ -613,6 +673,7 @@ class UserController extends Controller
                         'email'      => $email,
                         'password'   => Hash::make($defaultPassword),
                         'role'       => $role,
+                        'is_active'  => true,
                         'phone'      => $phone ?: null,
                         'pangkat'    => $pangkat ?: null,
                         'jabatan'    => $jabatan ?: null,

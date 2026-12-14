@@ -17,30 +17,28 @@
                 @csrf
                 @method('PATCH')
 
-                <div class="p-3 bg-gray-50 border border-gray-200 rounded-xl space-y-1">
-                    <div class="flex items-center justify-between">
-                        <span class="font-bold text-sm text-gray-900" x-text="selectedAttendance.driver_name"></span>
-                        <span class="px-2 py-0.5 text-[10px] font-bold text-white rounded uppercase" :class="getAttendanceStatusBg(selectedAttendance.status)" x-text="selectedAttendance.status"></span>
+                <div class="p-3 bg-gray-50 border border-gray-200 rounded-xl space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div x-data="{ imgError: false }"
+                                 x-effect="selectedAttendance; imgError = false"
+                                 class="shrink-0">
+                                <template x-if="selectedAttendance.driver_photo && !imgError">
+                                    <img :src="selectedAttendance.driver_photo_url"
+                                         :alt="selectedAttendance.driver_name"
+                                         x-on:error="imgError = true"
+                                         class="w-9 h-9 rounded-full object-cover border border-indigo-200 bg-white">
+                                </template>
+                                <template x-if="!selectedAttendance.driver_photo || imgError">
+                                    <div class="w-9 h-9 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-800 font-extrabold flex items-center justify-center text-xs"
+                                         x-text="(selectedAttendance.driver_name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                    </div>
+                                </template>
+                            </div>
+                            <span class="font-bold text-sm text-gray-900 truncate" x-text="selectedAttendance.driver_name"></span>
+                        </div>
+                        <span class="px-2 py-0.5 text-[10px] font-bold text-white rounded uppercase shrink-0" :class="getAttendanceStatusBg(selectedAttendance.status)" x-text="selectedAttendance.status"></span>
                     </div>
-                    <p class="text-gray-600 flex items-center gap-1">
-                        <svg class="w-3.5 h-3.5 text-gray-500 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                            <line x1="16" y1="2" x2="16" y2="6"/>
-                            <line x1="8" y1="2" x2="8" y2="6"/>
-                            <line x1="3" y1="10" x2="21" y2="10"/>
-                        </svg>
-                        <span>Periode: <strong x-text="selectedAttendance.start_date + ' s/d ' + selectedAttendance.end_date"></strong></span>
-                    </p>
-                    <p class="text-gray-600 flex items-center gap-1">
-                        <svg class="w-3.5 h-3.5 text-gray-500 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                            <line x1="16" y1="13" x2="8" y2="13"/>
-                            <line x1="16" y1="17" x2="8" y2="17"/>
-                            <polyline points="10 9 9 9 8 9"/>
-                        </svg>
-                        <span>Alasan: <span class="italic" x-text="selectedAttendance.notes"></span></span>
-                    </p>
                 </div>
 
                 {{-- DOKUMEN BUKTI FILE --}}

@@ -16,9 +16,49 @@
         @csrf
     </form>
 
-    <form method="post" action="{{ route('profile.update') }}" class="space-y-5">
-        @csrf
-        @method('patch')
+    <form method="post" action="{{ route('profile.update') }}" enctype="multipart/form-data" class="space-y-5">
+    @csrf
+    @method('patch')
+
+        {{-- FOTO PROFIL --}}
+        <div x-data="{ photoPreview: '{{ $user->profile_photo_url }}', removePhoto: false }" class="flex flex-col sm:flex-row sm:items-center gap-4 p-4 bg-slate-50/80 border border-slate-200/80 rounded-2xl">
+            <img :src="photoPreview"
+                alt="{{ $user->name }}"
+                class="w-20 h-20 rounded-full object-cover border-2 border-blue-200 shadow-xs shrink-0">
+
+            <div class="space-y-2 flex-1">
+                <label for="profile_photo" class="block text-sm font-semibold text-gray-700">Foto Profil</label>
+                <div class="flex flex-wrap items-center gap-2">
+                    <label for="profile_photo" class="px-3.5 py-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold cursor-pointer transition shadow-2xs">
+                        Pilih Foto Baru
+                    </label>
+                    <input id="profile_photo"
+                        name="profile_photo"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        class="hidden"
+                        @change="
+                            const file = $event.target.files[0];
+                            if (file) {
+                                removePhoto = false;
+                                photoPreview = URL.createObjectURL(file);
+                            }
+                        ">
+
+                    @if ($user->profile_photo)
+                        <input type="hidden" name="remove_photo" :value="removePhoto ? 1 : 0">
+                        <button type="button"
+                                x-show="!removePhoto"
+                                @click="removePhoto = true; photoPreview = 'https://ui-avatars.com/api/?name={{ urlencode($user->name) }}&color=1D4ED8&background=DBEAFE&bold=true'"
+                                class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition">
+                            Hapus Foto
+                        </button>
+                    @endif
+                </div>
+                <p class="text-[11px] text-gray-500">Format JPG, PNG, atau WEBP (Maks. 2 MB).</p>
+                <x-input-error class="mt-1" :messages="$errors->get('profile_photo')" />
+            </div>
+        </div>
 
         {{-- NAMA --}}
         <div>

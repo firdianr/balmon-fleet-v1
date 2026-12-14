@@ -82,9 +82,24 @@
                 </div>
 
                 <div class="space-y-1.5 pt-0.5">
-                    <div class="flex justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <span class="text-gray-500 font-medium">Pemohon:</span>
-                        <span class="font-bold text-gray-900" x-text="selectedBooking?.user?.name || '-'"></span>
+                        <div class="flex items-center gap-2 min-w-0"
+                            x-data="{ imgError: false }"
+                            x-effect="selectedBooking; imgError = false">
+                            <template x-if="selectedBooking?.user?.profile_photo && !imgError">
+                                <img :src="selectedBooking.user.profile_photo_url"
+                                    :alt="selectedBooking.user.name"
+                                    x-on:error="imgError = true"
+                                    class="w-5 h-5 rounded-full object-cover border border-gray-200 shrink-0">
+                            </template>
+                            <template x-if="!selectedBooking?.user?.profile_photo || imgError">
+                                <div class="w-5 h-5 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-[9px] flex items-center justify-center shrink-0"
+                                    x-text="(selectedBooking?.user?.name || 'U').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                </div>
+                            </template>
+                            <span class="font-bold text-gray-900 truncate" x-text="selectedBooking?.user?.name || '-'"></span>
+                        </div>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-gray-500 font-medium">Tipe Peminjaman:</span>
@@ -281,8 +296,18 @@
                                             </div>
 
                                             {{-- AVATAR INSIAL NAMA DRIVER --}}
-                                            <div class="w-10 h-10 rounded-lg bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-sm flex items-center justify-center shrink-0"
-                                                x-text="d.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                            <div x-data="{ imgError: false }" class="shrink-0">
+                                                <template x-if="d.profile_photo && !imgError">
+                                                    <img :src="d.profile_photo_url"
+                                                        :alt="d.name"
+                                                        x-on:error="imgError = true"
+                                                        class="w-10 h-10 rounded-lg object-cover border border-indigo-200 bg-indigo-50">
+                                                </template>
+                                                <template x-if="!d.profile_photo || imgError">
+                                                    <div class="w-10 h-10 rounded-lg bg-indigo-100 border border-indigo-200 text-indigo-700 font-extrabold text-sm flex items-center justify-center"
+                                                        x-text="(d.name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                                    </div>
+                                                </template>
                                             </div>
 
                                             {{-- RINCIAN INFORMASI DRIVER --}}
@@ -326,8 +351,18 @@
                                             </div>
 
                                             {{-- AVATAR INSIAL --}}
-                                            <div class="w-10 h-10 rounded-lg bg-amber-100 border border-amber-200 text-amber-800 font-extrabold text-sm flex items-center justify-center shrink-0"
-                                                x-text="p.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                            <div x-data="{ imgError: false }" class="shrink-0">
+                                                <template x-if="p.profile_photo && !imgError">
+                                                    <img :src="p.profile_photo_url"
+                                                        :alt="p.name"
+                                                        x-on:error="imgError = true"
+                                                        class="w-10 h-10 rounded-lg object-cover border border-amber-200 bg-amber-50">
+                                                </template>
+                                                <template x-if="!p.profile_photo || imgError">
+                                                    <div class="w-10 h-10 rounded-lg bg-amber-100 border border-amber-200 text-amber-800 font-extrabold text-sm flex items-center justify-center"
+                                                        x-text="(p.name || 'P').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                                    </div>
+                                                </template>
                                             </div>
 
                                             {{-- RINCIAN INFORMASI ANGGOTA TIM --}}

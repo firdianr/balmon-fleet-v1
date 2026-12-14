@@ -50,5 +50,11 @@ class AppServiceProvider extends ServiceProvider
 
             return false;
         });
+
+        // 5. Gate Otorisasi Menu Statistik & Laporan
+        Gate::define('view-statistics', function (User $user) {
+            $allowedRoles = config('permissions.statistics_allowed_roles', ['admin_app', 'admin_lap', 'approver']);
+            return in_array($user->role, $allowedRoles, true);
+        });
     }
 }

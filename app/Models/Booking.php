@@ -36,6 +36,9 @@ class Booking extends Model
         'participants',
         'status',
         'admin_note',
+        'approver_note',
+        'return_approver_note',
+        'cancel_reason',
         // Audit trail / Tahapan Workflow
         'allocated_by',
         'allocated_at',
@@ -45,6 +48,10 @@ class Booking extends Model
         'returned_checked_at',
         'returned_approved_by',
         'returned_approved_at',
+        'rejected_by',
+        'rejected_at',
+        'canceled_by',
+        'canceled_at',
     ];
 
     protected static function booted(): void
@@ -72,6 +79,8 @@ class Booking extends Model
             'approved_at'          => 'datetime',
             'returned_checked_at'  => 'datetime',
             'returned_approved_at' => 'datetime',
+            'rejected_at'          => 'datetime',
+            'canceled_at'          => 'datetime',
         ];
     }
 
@@ -134,6 +143,16 @@ class Booking extends Model
     public function returnApprover(): BelongsTo
     {
         return $this->belongsTo(User::class, 'returned_approved_by');
+    }
+
+    public function rejector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
+    }
+
+    public function canceler(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'canceled_by');
     }
 
     public function checklists()

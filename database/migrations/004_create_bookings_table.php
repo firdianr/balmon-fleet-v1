@@ -46,6 +46,9 @@ return new class extends Migration
             $table->json('participants')->nullable(); 
             $table->enum('status', ['pending', 'waiting', 'approved', 'rejected', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked', 'completed', 'canceled'])->default('pending');
             $table->text('admin_note')->nullable();
+            $table->text('approver_note')->nullable();
+            $table->text('return_approver_note')->nullable();
+            $table->text('cancel_reason')->nullable();
 
             // Audit Trail Alur Verifikasi
             $table->foreignId('allocated_by')->nullable()->constrained('users')->nullOnDelete();
@@ -59,6 +62,12 @@ return new class extends Migration
 
             $table->foreignId('returned_approved_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('returned_approved_at')->nullable();
+
+            $table->foreignId('rejected_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('rejected_at')->nullable();
+
+            $table->foreignId('canceled_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('canceled_at')->nullable();
             
             $table->timestamps();
         });

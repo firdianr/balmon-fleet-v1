@@ -319,9 +319,11 @@
     }">
         <div class="max-w-4xl mx-auto sm:px-6 lg:px-8 space-y-6">
 
-            {{-- AUTO-FILL UPLOAD CARD --}}
+            {{-- CARD BIRU --}}
             <div class="bg-indigo-50/80 p-5 rounded-xl border border-indigo-200 shadow-xs space-y-4">
-                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+
+                {{-- AUTO-FILL UPLOAD CARD --}}
+                {{-- <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div class="flex items-start gap-3">
                         <div class="p-2.5 bg-indigo-600 text-white rounded-lg shadow-xs shrink-0">
                             <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 fill-none stroke-current stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
@@ -348,11 +350,12 @@
                         <span x-text="isParsing ? 'Membaca Dokumen...' : 'Unggah PDF Dokumen'"></span>
                         <input type="file" accept="application/pdf" class="hidden" @change="handleFileUpload" :disabled="isParsing">
                     </label>
-                </div>
+                </div> --}}
 
                 {{-- PILIHAN JENIS DOKUMEN (CARD VISUAL) --}}
-                <div id="document_type_section" class="pt-3 border-t border-indigo-200/70 space-y-2.5">
-                    <span class="block text-xs font-bold text-indigo-950">Pilih Jenis Dokumen Dasar:</span>
+                <div id="document_type_section" class="pt-3 border-indigo-200/70 space-y-2.5">
+                    {{-- kalau mau di tambah garis, tambah ini pada class "border-t" --}}
+                    <span class="block text-xs font-bold text-indigo-950">Pilih Jenis Dokumen:</span>
                     
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {{-- CARD SURAT TUGAS --}}

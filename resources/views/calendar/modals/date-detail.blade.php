@@ -40,19 +40,26 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <template x-for="drv in availableDrivers" :key="drv.id">
                         <div class="p-3 bg-white border border-gray-200 rounded-xl flex items-center justify-between shadow-2xs">
-                            <div class="flex items-center gap-2.5">
-                                <div class="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-xs">
-                                    <svg class="w-4 h-4 text-emerald-700 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                                        <circle cx="12" cy="7" r="4"/>
-                                    </svg>
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div x-data="{ imgError: false }" class="shrink-0">
+                                    <template x-if="drv.profile_photo && !imgError">
+                                        <img :src="drv.profile_photo_url"
+                                             :alt="drv.name"
+                                             x-on:error="imgError = true"
+                                             class="w-9 h-9 rounded-full object-cover border border-emerald-200 bg-emerald-50">
+                                    </template>
+                                    <template x-if="!drv.profile_photo || imgError">
+                                        <div class="w-9 h-9 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 font-extrabold flex items-center justify-center text-xs"
+                                             x-text="(drv.name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                        </div>
+                                    </template>
                                 </div>
-                                <div>
-                                    <p class="font-bold text-gray-900" x-text="drv.name"></p>
+                                <div class="min-w-0">
+                                    <p class="font-bold text-gray-900 truncate" x-text="drv.name"></p>
                                     <p class="text-[10px] text-gray-500" x-text="drv.phone || 'No WA (-)'"></p>
                                 </div>
                             </div>
-                            <span class="px-2 py-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg">READY</span>
+                            <span class="px-2 py-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg shrink-0">READY</span>
                         </div>
                     </template>
                     <template x-if="availableDrivers.length === 0">
@@ -76,14 +83,29 @@
                 <div class="space-y-2">
                     <template x-for="item in assignedBookings" :key="'bk_' + item.id">
                         <div class="p-3 bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between gap-3">
-                            <div class="space-y-0.5">
-                                <div class="flex items-center gap-2">
-                                    <span class="font-bold text-gray-900" x-text="item.driver_name"></span>
-                                    <span class="px-2 py-0.5 text-[9px] font-bold text-white rounded-lg" :class="getBookingStatusBg(item.status)" x-text="item.status.toUpperCase()"></span>
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div x-data="{ imgError: false }" class="shrink-0">
+                                    <template x-if="item.driver_photo && !imgError">
+                                        <img :src="item.driver_photo_url"
+                                             :alt="item.driver_name"
+                                             x-on:error="imgError = true"
+                                             class="w-9 h-9 rounded-full object-cover border border-indigo-200 bg-indigo-50">
+                                    </template>
+                                    <template x-if="!item.driver_photo || imgError">
+                                        <div class="w-9 h-9 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-800 font-extrabold flex items-center justify-center text-xs"
+                                             x-text="(item.driver_name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                        </div>
+                                    </template>
                                 </div>
-                                <p class="text-[11px] text-gray-600">
-                                    Pemohon: <strong x-text="item.user_name"></strong> • Armada: <span class="font-mono" x-text="item.vehicle_name + ' (' + item.plate_number + ')'"></span>
-                                </p>
+                                <div class="space-y-0.5 min-w-0">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="font-bold text-gray-900" x-text="item.driver_name"></span>
+                                        <span class="px-2 py-0.5 text-[9px] font-bold text-white rounded-lg" :class="getBookingStatusBg(item.status)" x-text="item.status.toUpperCase()"></span>
+                                    </div>
+                                    <p class="text-[11px] text-gray-600 truncate">
+                                        Pemohon: <strong x-text="item.user_name"></strong> • Armada: <span class="font-mono" x-text="item.vehicle_name + ' (' + item.plate_number + ')'"></span>
+                                    </p>
+                                </div>
                             </div>
                             <button type="button" @click="selectedDetailItem = item; showDetailModal = true" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] rounded-xl transition shrink-0">
                                 Detail
@@ -108,31 +130,46 @@
                 <div class="space-y-2">
                     <template x-for="item in absentDrivers" :key="'att_' + item.id">
                         <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl flex items-center justify-between gap-3">
-                            <div>
-                                <div class="flex items-center gap-2">
-                                    <span class="font-bold text-amber-950" x-text="item.driver_name"></span>
-                                    <span class="px-2 py-0.5 text-[9px] font-bold text-white rounded-lg uppercase" :class="getAttendanceStatusBg(item.status)" x-text="item.status"></span>
-                                    
-                                    {{-- BADGE PROCESS STATUS --}}
-                                    <span class="px-2 py-0.5 text-[9px] font-bold rounded-lg uppercase border flex items-center gap-1"
-                                          :class="{
-                                              'bg-amber-100 text-amber-800 border-amber-300': item.process_status === 'pending',
-                                              'bg-emerald-100 text-emerald-800 border-emerald-300': item.process_status === 'approved',
-                                              'bg-rose-100 text-rose-800 border-rose-300': item.process_status === 'rejected'
-                                          }">
-                                        <template x-if="item.process_status === 'pending'">
-                                            <svg class="w-3 h-3 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                                        </template>
-                                        <template x-if="item.process_status === 'approved'">
-                                            <svg class="w-3 h-3 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                                        </template>
-                                        <template x-if="item.process_status === 'rejected'">
-                                            <svg class="w-3 h-3 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                                        </template>
-                                        <span x-text="item.process_status === 'pending' ? 'MENUNGGU APPROVAL' : (item.process_status === 'approved' ? 'SAH / DISETUJUI' : 'DITOLAK')"></span>
-                                    </span>
+                            <div class="flex items-start gap-2.5 min-w-0">
+                                <div x-data="{ imgError: false }" class="shrink-0 mt-0.5">
+                                    <template x-if="item.driver_photo && !imgError">
+                                        <img :src="item.driver_photo_url"
+                                             :alt="item.driver_name"
+                                             x-on:error="imgError = true"
+                                             class="w-9 h-9 rounded-full object-cover border border-amber-300 bg-amber-100">
+                                    </template>
+                                    <template x-if="!item.driver_photo || imgError">
+                                        <div class="w-9 h-9 rounded-full bg-amber-200/80 border border-amber-300 text-amber-900 font-extrabold flex items-center justify-center text-xs"
+                                             x-text="(item.driver_name || 'D').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join('').toUpperCase()">
+                                        </div>
+                                    </template>
                                 </div>
-                                <p class="text-[11px] text-amber-900 mt-1" x-text="'Catatan: ' + item.notes"></p>
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="font-bold text-amber-950" x-text="item.driver_name"></span>
+                                        <span class="px-2 py-0.5 text-[9px] font-bold text-white rounded-lg uppercase" :class="getAttendanceStatusBg(item.status)" x-text="item.status"></span>
+                                        
+                                        {{-- BADGE PROCESS STATUS --}}
+                                        <span class="px-2 py-0.5 text-[9px] font-bold rounded-lg uppercase border flex items-center gap-1"
+                                              :class="{
+                                                  'bg-amber-100 text-amber-800 border-amber-300': item.process_status === 'pending',
+                                                  'bg-emerald-100 text-emerald-800 border-emerald-300': item.process_status === 'approved',
+                                                  'bg-rose-100 text-rose-800 border-rose-300': item.process_status === 'rejected'
+                                              }">
+                                            <template x-if="item.process_status === 'pending'">
+                                                <svg class="w-3 h-3 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                            </template>
+                                            <template x-if="item.process_status === 'approved'">
+                                                <svg class="w-3 h-3 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                                            </template>
+                                            <template x-if="item.process_status === 'rejected'">
+                                                <svg class="w-3 h-3 stroke-current stroke-2 fill-none" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                            </template>
+                                            <span x-text="item.process_status === 'pending' ? 'MENUNGGU APPROVAL' : (item.process_status === 'approved' ? 'SAH / DISETUJUI' : 'DITOLAK')"></span>
+                                        </span>
+                                    </div>
+                                    <p class="text-[11px] text-amber-900 mt-1" x-text="'Catatan: ' + item.notes"></p>
+                                </div>
                             </div>
                             
                             {{-- TOMBOL ACTION --}}
