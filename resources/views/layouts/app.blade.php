@@ -37,6 +37,8 @@
                 <x-alert />
                 {{ $slot }}
             </main>
+
+            <x-feedback-modal />
         </div>
     </body>
 </html>

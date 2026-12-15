@@ -12,6 +12,16 @@
             ->take(2)
             ->map(fn ($word) => mb_strtoupper(mb_substr($word, 0, 1)))
             ->implode('') ?: 'U';
+
+        $feedbackBadgeCount = 0;
+        if ($navUser) {
+            $feedbackBadgeCount = $navUser->isAdminApp()
+                ? \App\Models\Feedback::where('status', 'new')->count()
+                : \App\Models\Feedback::where('user_id', $navUser->id)
+                    ->whereNotNull('admin_reply')
+                    ->whereNull('user_seen_reply_at')
+                    ->count();
+        }
     @endphp
 
     {{-- BACKDROP MOBILE --}}
@@ -158,6 +168,26 @@
                             <span>Kelola Pengguna</span>
                         </a>
                     @endif
+                </div>
+
+                {{-- BANTUAN & MASUKAN --}}
+                <div class="space-y-1 pt-2 border-t border-gray-100">
+                    <span class="px-3 text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-2">Bantuan & Masukan</span>
+
+                    <a href="{{ route('feedbacks.index') }}" 
+                       class="flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('feedbacks.*') ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
+                        <div class="flex items-center gap-3">
+                            <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                            </svg>
+                            <span>Feedback & Saran</span>
+                        </div>
+                        @if($feedbackBadgeCount > 0)
+                            <span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full {{ $navUser->isAdminApp() ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-indigo-600 text-white' }}">
+                                {{ $feedbackBadgeCount }}
+                            </span>
+                        @endif
+                    </a>
                 </div>
             </div>
 
@@ -328,6 +358,26 @@
                         </a>
                     @endif
                 </div>
+
+                {{-- SECTION BANTUAN & MASUKAN --}}
+                <div class="space-y-1 pt-2 border-t border-gray-100">
+                    <span class="px-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-2">Bantuan & Masukan</span>
+
+                    <a href="{{ route('feedbacks.index') }}" 
+                       class="flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold rounded-xl transition {{ request()->routeIs('feedbacks.*') ? 'bg-indigo-50 text-indigo-700 shadow-2xs' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900' }}">
+                        <div class="flex items-center gap-3">
+                            <svg class="w-4 h-4 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                            </svg>
+                            <span>Feedback & Saran</span>
+                        </div>
+                        @if($feedbackBadgeCount > 0)
+                            <span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full {{ $navUser->isAdminApp() ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-indigo-600 text-white' }}">
+                                {{ $feedbackBadgeCount }}
+                            </span>
+                        @endif
+                    </a>
+                </div>
             </div>
 
             {{-- USER FOOTER DESKTOP --}}
@@ -387,6 +437,15 @@
 
             <!-- Profile Menu Dropdown -->
             <div class="flex items-center gap-3">
+                <button type="button"
+                        @click="$dispatch('open-feedback-modal')"
+                        title="Kirim Masukan, Kritik, atau Saran"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"/>
+                    </svg>
+                    <span class="hidden sm:inline">Feedback</span>
+                </button>
                 <x-dropdown align="right" width="48">
                     <x-slot name="trigger">
                         <button x-data="{ imgError: false }" class="flex items-center gap-2 p-1.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition text-xs font-semibold text-gray-700">

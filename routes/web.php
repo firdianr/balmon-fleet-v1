@@ -9,6 +9,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentVerificationController;
 use App\Http\Controllers\DraftBookingController;
 use App\Http\Controllers\DriverCalendarController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\PdfController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SearchController;
@@ -188,6 +189,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [StatisticsController::class, 'index'])->name('index');
         Route::get('/export-pdf', [StatisticsController::class, 'exportPdf'])->name('export.pdf');
         Route::get('/export-excel', [StatisticsController::class, 'exportExcel'])->name('export.excel');
+    });
+
+    // ------------------------------------------------------------------
+    // Feedback, Kritik, Saran & Penilaian Aplikasi
+    // ------------------------------------------------------------------
+    Route::prefix('feedbacks')->name('feedbacks.')->group(function () {
+        Route::get('/', [FeedbackController::class, 'index'])->name('index');
+        Route::post('/', [FeedbackController::class, 'store'])->name('store');
+        Route::put('/{feedback}', [FeedbackController::class, 'update'])->name('update');
+        Route::get('/{feedback}/screenshot', [FeedbackController::class, 'screenshot'])->name('screenshot');
+        Route::patch('/{feedback}/reply', [FeedbackController::class, 'reply'])->name('reply');
+        Route::delete('/{feedback}', [FeedbackController::class, 'destroy'])->name('destroy');
     });
 
 });

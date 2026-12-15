@@ -184,4 +184,10 @@ class User extends Authenticatable
     {
         return $query->where('is_active', true);
     }
+
+    // Relasi ke tabel Feedbacks (Masukan & penilaian aplikasi dari pengguna)
+    public function feedbacks(): HasMany
+    {
+        return $this->hasMany(Feedback::class, 'user_id');
+    }
 }

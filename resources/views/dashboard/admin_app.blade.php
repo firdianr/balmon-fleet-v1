@@ -134,6 +134,45 @@
             </div>
         @endif
 
+        {{-- RINGKASAN FEEDBACK & PENILAIAN PENGGUNA --}}
+        @php
+            $fbUnreadCount = $unreadFeedbacksCount ?? \App\Models\Feedback::where('status', 'new')->count();
+            $fbTotalCount  = \App\Models\Feedback::count();
+            $fbAvgRating   = $avgFeedbackRating ?? round((float) \App\Models\Feedback::avg('rating'), 1);
+        @endphp
+        <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="p-2.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-xs font-bold text-gray-900">Masukan & Penilaian Pengguna</h3>
+                        @if($fbUnreadCount > 0)
+                            <span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+                                {{ $fbUnreadCount }} Baru Belum Ditinjau
+                            </span>
+                        @else
+                            <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Semua Tertinjau
+                            </span>
+                        @endif
+                    </div>
+                    <p class="text-[11px] text-gray-500 mt-0.5">
+                        Skor Kepuasan Aplikasi: <strong class="text-amber-600">{{ $fbTotalCount > 0 ? number_format($fbAvgRating, 1) . ' / 5.0' : 'Belum ada rating' }}</strong>
+                        ({{ $fbTotalCount }} total masukan)
+                    </p>
+                </div>
+            </div>
+
+            <a href="{{ route('feedbacks.index', $fbUnreadCount > 0 ? ['status' => 'new'] : []) }}"
+               class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition shrink-0">
+                Buka Kotak Feedback &rarr;
+            </a>
+        </div>
+
         {{-- 2. KARTU METRIK UTAMA OPERASIONAL --}}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             @if($vehiclesUrl)

@@ -26,6 +26,15 @@
         </div>
     </x-slot>
 
+    @php
+        $standardDepartments = config('permissions.departments', [
+            'Tata Usaha dan Rumah Tangga',
+            'Tim Kualitas Layanan Infrastruktur Digital',
+            'Tim Monitoring dan Penertiban Spektrum Frekuensi Radio dan Alat Telekomunikasi dan/atau Perangkat Telekomunikasi',
+            'Tim Sarana dan Prasarana Monitoring dan Layanan',
+        ]);
+    @endphp
+
     <div class="py-8" x-data="{ 
         showConfirmModal: false,
         photoPreview: null,
@@ -223,12 +232,21 @@
                                 @enderror
                             </div>
 
-                            {{-- SEKSI / DEPARTEMEN --}}
+                            {{-- SEKSI / DEPARTEMEN / TIM KERJA --}}
                             <div>
                                 <label class="block text-sm font-bold text-gray-700">Seksi / Subbagian / Tim Kerja</label>
-                                <input type="text" name="department" x-model="formData.department" 
-                                    placeholder="Contoh: Tim Sarana dan Prasarana" 
-                                    class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm font-medium">
+                                <select name="department" 
+                                        x-model="formData.department" 
+                                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm font-medium">
+                                    <option value="">-- Tidak Ada Tim Kerja / Lainnya (Kepala Balmon, Pimpinan, dll.) --</option>
+
+                                    <optgroup label="Subbagian & Tim Kerja Resmi">
+                                        @foreach($standardDepartments as $dept)
+                                            <option value="{{ $dept }}">{{ $dept }}</option>
+                                        @endforeach
+                                    </optgroup>
+                                </select>
+                                <p class="mt-1 text-[11px] text-gray-500">Pilih "Tidak Ada Tim Kerja / Lainnya" untuk Kepala Balmon atau jabatan di luar tim kerja.</p>
                                 @error('department')
                                     <p class="mt-1 text-xs text-red-600 font-semibold">{{ $message }}</p>
                                 @enderror
@@ -418,9 +436,9 @@
                             <span class="text-gray-500 text-xs font-semibold">Pangkat / Jabatan:</span>
                             <span class="font-medium text-gray-800 text-right text-xs" x-text="(formData.jabatan || '-') + (formData.pangkat ? ' (' + formData.pangkat + ')' : '')"></span>
                         </div>
-                        <div class="flex justify-between border-b border-gray-200 pb-1.5">
-                            <span class="text-gray-500 text-xs font-semibold">Seksi / Tim Kerja:</span>
-                            <span class="font-medium text-gray-800 text-right text-xs" x-text="formData.department || '-'"></span>
+                        <div class="flex justify-between gap-4 border-b border-gray-200 pb-1.5">
+                            <span class="text-gray-500 text-xs font-semibold shrink-0">Seksi / Tim Kerja:</span>
+                            <span class="font-medium text-gray-800 text-right text-xs max-w-[65%]" x-text="formData.department || 'Tidak Ada Tim Kerja / Lainnya'"></span>
                         </div>
                         <div class="flex justify-between border-b border-gray-200 pb-1.5">
                             <span class="text-gray-500 text-xs font-semibold">Email Dinas:</span>

@@ -24,6 +24,17 @@
         </div>
     </x-slot>
 
+    @php
+        $standardDepartments = config('permissions.departments', [
+            'Tata Usaha dan Rumah Tangga',
+            'Tim Kualitas Layanan Infrastruktur Digital',
+            'Tim Monitoring dan Penertiban Spektrum Frekuensi Radio dan Alat Telekomunikasi dan/atau Perangkat Telekomunikasi',
+            'Tim Sarana dan Prasarana Monitoring dan Layanan',
+        ]);
+        $currentDepartment = old('department', $user->department ?? '');
+        $isLegacyCustomDepartment = $currentDepartment !== '' && !in_array($currentDepartment, $standardDepartments, true);
+    @endphp
+
     <div class="py-8" x-data="{ 
             showConfirmModal: false,
             defaultPhotoUrl: @js($user->profile_photo_url),
@@ -45,7 +56,7 @@
                 nip: @js(old('nip', $user->nip ?? '')),
                 pangkat: @js(old('pangkat', $user->pangkat ?? '')),
                 jabatan: @js(old('jabatan', $user->jabatan ?? '')),
-                department: @js(old('department', $user->department ?? '')),
+                department: @js($currentDepartment),
                 email: @js(old('email', $user->email ?? '')),
                 phone: @js(old('phone', $user->phone ?? '')),
                 role: @js(old('role', $user->role ?? '')),
@@ -97,7 +108,11 @@
                     { key: 'nip', label: 'NIP' },
                     { key: 'pangkat', label: 'Pangkat / Golongan' },
                     { key: 'jabatan', label: 'Jabatan' },
-                    { key: 'department', label: 'Seksi / Tim Kerja' },
+                    {
+                        key: 'department',
+                        label: 'Seksi / Subbagian / Tim Kerja',
+                        format: (val) => val || 'Tidak Ada Tim Kerja / Lainnya'
+                    },
                     { key: 'email', label: 'Email Dinas' },
                     { key: 'phone', label: 'Nomor WhatsApp Dinas' },
                     { key: 'role', label: 'Role / Hak Akses', format: (val) => this.getRoleLabel(val) }
@@ -118,7 +133,7 @@
                             label: f.label,
                             oldVal: oldDisplay || '(Kosong)',
                             newVal: newDisplay || '(Kosong)',
-                            isCleared: !newDisplay
+                            isCleared: !newRaw
                         });
                     }
                 });
@@ -322,12 +337,27 @@
                                 @enderror
                             </div>
 
-                            {{-- SEKSI / DEPARTEMEN --}}
+                            {{-- SEKSI / DEPARTEMEN / TIM KERJA --}}
                             <div>
                                 <label class="block text-sm font-bold text-gray-700">Seksi / Subbagian / Tim Kerja</label>
-                                <input type="text" name="department" x-model="formData.department" 
-                                    placeholder="Contoh: Tim Sarana dan Prasarana" 
-                                    class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm font-medium">
+                                <select name="department" 
+                                        x-model="formData.department" 
+                                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm font-medium">
+                                    <option value="">-- Tidak Ada Tim Kerja / Lainnya (Kepala Balmon, Pimpinan, dll.) --</option>
+
+                                    <optgroup label="Subbagian & Tim Kerja Resmi">
+                                        @foreach($standardDepartments as $dept)
+                                            <option value="{{ $dept }}">{{ $dept }}</option>
+                                        @endforeach
+                                    </optgroup>
+
+                                    @if($isLegacyCustomDepartment)
+                                        <optgroup label="Data Tersimpan Sebelumnya">
+                                            <option value="{{ $currentDepartment }}">{{ $currentDepartment }}</option>
+                                        </optgroup>
+                                    @endif
+                                </select>
+                                <p class="mt-1 text-[11px] text-gray-500">Pilih "Tidak Ada Tim Kerja / Lainnya" untuk Kepala Balmon atau jabatan di luar tim kerja.</p>
                                 @error('department')
                                     <p class="mt-1 text-xs text-red-600 font-semibold">{{ $message }}</p>
                                 @enderror
