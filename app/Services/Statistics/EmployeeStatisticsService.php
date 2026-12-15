@@ -10,13 +10,48 @@ use Carbon\CarbonPeriod;
 
 class EmployeeStatisticsService
 {
-    public function getStats(Carbon $startDate, Carbon $endDate): array
+    public const UNASSIGNED_TEAM = 'Tanpa Tim / Belum Diatur';
+
+    public function getStats(Carbon $startDate, Carbon $endDate, ?string $selectedDepartment = null, ?array $teamUserIds = null): array
     {
-        $bookings = Booking::with('user')
+        $allUsers = User::where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'nip', 'jabatan', 'department', 'role']);
+
+        // Peta user_id => nama tim terstandar
+        $userDeptMap = [];
+        foreach ($allUsers as $u) {
+            $dept = trim((string) $u->department);
+            $userDeptMap[(int) $u->id] = $dept !== '' ? $dept : self::UNASSIGNED_TEAM;
+        }
+
+        $allBookings = Booking::with('user')
             ->whereBetween('start_date', [$startDate, $endDate])
             ->get();
 
-        $drafts = DraftBooking::whereBetween('start_date', [$startDate, $endDate])->get();
+        $allDrafts = DraftBooking::whereBetween('start_date', [$startDate, $endDate])->get();
+
+        // Filter booking & draft jika filter Tim dipilih (Pemohon atau Anggota Tim berasal dari tim tersebut)
+        $bookings = $allBookings;
+        $drafts = $allDrafts;
+
+        if ($teamUserIds !== null) {
+            $bookings = $allBookings->filter(function (Booking $b) use ($teamUserIds) {
+                if (in_array((int) $b->user_id, $teamUserIds, true)) {
+                    return true;
+                }
+                if (is_array($b->participants)) {
+                    foreach ($b->participants as $pid) {
+                        if (in_array((int) $pid, $teamUserIds, true)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            })->values();
+
+            $drafts = $allDrafts->filter(fn (DraftBooking $d) => in_array((int) $d->user_id, $teamUserIds, true))->values();
+        }
 
         $totalBookings = $bookings->count();
         $completedCount = $bookings->where('status', 'completed')->count();
@@ -26,17 +61,91 @@ class EmployeeStatisticsService
         $convertedDrafts = $drafts->where('status', 'converted')->count();
         $draftConversionRate = $drafts->count() > 0 ? round(($convertedDrafts / $drafts->count()) * 100, 1) : 0;
 
-        // Rata-rata waktu approval (jam) sejak pengajuan dibuat hingga disetujui Approver
         $approvedBookings = $bookings->whereNotNull('approved_at');
         $avgApprovalHours = $approvedBookings->count() > 0
             ? round($approvedBookings->avg(fn ($b) => Carbon::parse($b->created_at)->diffInMinutes(Carbon::parse($b->approved_at)) / 60), 1)
             : 0;
 
-        // Rekap per Nama Pegawai (Sebagai Pemohon Utama + Sebagai Anggota Tim di JSON participants)
-        $users = User::where('is_active', true)->orderBy('name')->get(['id', 'name', 'nip', 'jabatan', 'role']);
-        $participantCounts = [];
+        // =========================================================================
+        // 1. AGREGASI STATISTIK PER TIM (DEPARTEMEN) — PEMOHON + ANGGOTA TIM
+        // =========================================================================
+        $canonicalDepts = config('permissions.departments', []);
+        $existingDepts = collect($userDeptMap)->values()->unique()->all();
+        $allTeamNames = collect(array_merge($canonicalDepts, $existingDepts))
+            ->map(fn ($d) => trim((string) $d))
+            ->filter()
+            ->unique()
+            ->values();
 
-        foreach ($bookings as $b) {
+        // Jika filter tim aktif, tampilkan hanya tim terpilih; jika tidak, tampilkan semua tim
+        if ($selectedDepartment) {
+            $allTeamNames = collect([$selectedDepartment]);
+        }
+
+        $teamBuckets = [];
+        foreach ($allTeamNames as $teamName) {
+            $memberCount = $allUsers->filter(fn ($u) => ($userDeptMap[(int) $u->id] ?? self::UNASSIGNED_TEAM) === $teamName)->count();
+            // Sembunyikan bucket "Tanpa Tim" jika 0 member dan 0 aktivitas
+            if ($teamName === self::UNASSIGNED_TEAM && $memberCount === 0) {
+                continue;
+            }
+            $teamBuckets[$teamName] = [
+                'department'     => $teamName,
+                'member_count'   => $memberCount,
+                'as_requester'   => 0,
+                'as_participant' => 0,
+                'total_activity' => 0,
+                'completed'      => 0,
+                'canceled'       => 0,
+            ];
+        }
+
+        foreach ($allBookings as $b) {
+            $involvedTeamsInBooking = [];
+
+            // A. Pemohon Utama
+            $reqDept = $userDeptMap[(int) $b->user_id] ?? self::UNASSIGNED_TEAM;
+            if (isset($teamBuckets[$reqDept])) {
+                $teamBuckets[$reqDept]['as_requester']++;
+                $teamBuckets[$reqDept]['total_activity']++;
+                $involvedTeamsInBooking[$reqDept] = true;
+            }
+
+            // B. Anggota Tim (JSON participants, tidak menghitung ulang pemohon utama)
+            if (is_array($b->participants)) {
+                foreach ($b->participants as $participantId) {
+                    $pid = (int) $participantId;
+                    if ($pid === (int) $b->user_id) {
+                        continue;
+                    }
+                    $partDept = $userDeptMap[$pid] ?? self::UNASSIGNED_TEAM;
+                    if (isset($teamBuckets[$partDept])) {
+                        $teamBuckets[$partDept]['as_participant']++;
+                        $teamBuckets[$partDept]['total_activity']++;
+                        $involvedTeamsInBooking[$partDept] = true;
+                    }
+                }
+            }
+
+            // C. Status perjalanan per tim yang terlibat (dihitung 1x per trip per tim)
+            foreach (array_keys($involvedTeamsInBooking) as $tName) {
+                if ($b->status === 'completed') {
+                    $teamBuckets[$tName]['completed']++;
+                } elseif (in_array($b->status, ['canceled', 'rejected'], true)) {
+                    $teamBuckets[$tName]['canceled']++;
+                }
+            }
+        }
+
+        $perTeam = collect($teamBuckets)
+            ->sortByDesc('total_activity')
+            ->values();
+
+        // =========================================================================
+        // 2. AGREGASI STATISTIK PER NAMA PEGAWAI
+        // =========================================================================
+        $participantCounts = [];
+        foreach ($allBookings as $b) {
             if (is_array($b->participants)) {
                 foreach ($b->participants as $participantId) {
                     $pid = (int) $participantId;
@@ -47,8 +156,12 @@ class EmployeeStatisticsService
             }
         }
 
-        $perEmployee = $users->map(function (User $u) use ($bookings, $participantCounts) {
-            $uBookings = $bookings->where('user_id', $u->id);
+        $targetUsers = $selectedDepartment
+            ? $allUsers->filter(fn ($u) => ($userDeptMap[(int) $u->id] ?? self::UNASSIGNED_TEAM) === $selectedDepartment)
+            : $allUsers;
+
+        $perEmployee = $targetUsers->map(function (User $u) use ($allBookings, $participantCounts, $userDeptMap) {
+            $uBookings = $allBookings->where('user_id', $u->id);
             $asRequester = $uBookings->count();
             $asParticipant = $participantCounts[$u->id] ?? 0;
             $completed = $uBookings->where('status', 'completed')->count();
@@ -59,6 +172,7 @@ class EmployeeStatisticsService
                 'name'           => $u->name,
                 'nip'            => $u->nip ?? '-',
                 'jabatan'        => $u->jabatan ?? '-',
+                'department'     => $userDeptMap[(int) $u->id] ?? self::UNASSIGNED_TEAM,
                 'as_requester'   => $asRequester,
                 'as_participant' => $asParticipant,
                 'total_activity' => $asRequester + $asParticipant,
@@ -69,7 +183,7 @@ class EmployeeStatisticsService
           ->sortByDesc('total_activity')
           ->values();
 
-        // Tren Bulanan pada rentang tanggal terpilih
+        // Tren Bulanan
         $period = CarbonPeriod::create($startDate->copy()->startOfMonth(), '1 month', $endDate->copy()->endOfMonth());
         $monthLabels = [];
         $monthlyTotal = [];
@@ -86,13 +200,6 @@ class EmployeeStatisticsService
             $monthlyCanceled[] = $inMonth->whereIn('status', ['canceled', 'rejected'])->count();
         }
 
-        // Top 10 Kota Tujuan & Proporsi Jenis Surat
-        $topDestinations = $bookings->groupBy(fn ($b) => trim($b->destination))
-            ->map(fn ($items, $dest) => ['destination' => $dest ?: 'Tidak Disebutkan', 'total' => $items->count()])
-            ->sortByDesc('total')
-            ->take(8)
-            ->values();
-
         $top10Employees = $perEmployee->take(10);
 
         return [
@@ -104,19 +211,18 @@ class EmployeeStatisticsService
                 'avg_approval_hours'    => $avgApprovalHours,
             ],
             'charts' => [
-                'month_labels'      => $monthLabels,
-                'monthly_total'     => $monthlyTotal,
-                'monthly_completed' => $monthlyCompleted,
-                'monthly_canceled'  => $monthlyCanceled,
-                'top_emp_names'     => $top10Employees->pluck('name')->values(),
-                'top_emp_requester' => $top10Employees->pluck('as_requester')->values(),
-                'top_emp_team'      => $top10Employees->pluck('as_participant')->values(),
-                'letter_type_split' => [
-                    'Surat Tugas' => $bookings->where('letter_type', 'surat_tugas')->count(),
-                    'Nota Dinas'  => $bookings->where('letter_type', 'nota_dinas')->count(),
-                ],
-                'top_destinations' => $topDestinations,
+                'month_labels'       => $monthLabels,
+                'monthly_total'      => $monthlyTotal,
+                'monthly_completed'  => $monthlyCompleted,
+                'monthly_canceled'   => $monthlyCanceled,
+                'top_emp_names'      => $top10Employees->pluck('name')->values(),
+                'top_emp_requester'  => $top10Employees->pluck('as_requester')->values(),
+                'top_emp_team'       => $top10Employees->pluck('as_participant')->values(),
+                'team_labels'        => $perTeam->pluck('department')->values(),
+                'team_requester'     => $perTeam->pluck('as_requester')->values(),
+                'team_participant'   => $perTeam->pluck('as_participant')->values(),
             ],
+            'teams' => $perTeam,
             'table' => $perEmployee,
         ];
     }

@@ -3,14 +3,13 @@
 namespace App\Services\Statistics;
 
 use App\Models\Booking;
-use App\Models\TripChecklist;
 use App\Models\Vehicle;
 use App\Models\VehicleLog;
 use Carbon\Carbon;
 
 class VehicleStatisticsService
 {
-    public function getStats(Carbon $startDate, Carbon $endDate, ?string $vehicleType = null): array
+    public function getStats(Carbon $startDate, Carbon $endDate, ?string $vehicleType = null, ?array $teamUserIds = null): array
     {
         $vehiclesQuery = Vehicle::query();
         if ($vehicleType && in_array($vehicleType, ['operational', 'monitoring'])) {
@@ -27,7 +26,24 @@ class VehicleStatisticsService
             ->whereBetween('start_date', [$startDate, $endDate])
             ->get();
 
-        // Hitung total hari aktif pada rentang filter (minimal 1 hari)
+        // Filter berdasarkan Tim/Departemen (Pemohon atau Anggota Tim) jika dipilih
+        if ($teamUserIds !== null) {
+            $bookings = $bookings->filter(function (Booking $b) use ($teamUserIds) {
+                if (in_array((int) $b->user_id, $teamUserIds, true)) {
+                    return true;
+                }
+                if (is_array($b->participants)) {
+                    foreach ($b->participants as $pid) {
+                        if (in_array((int) $pid, $teamUserIds, true)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            })->values();
+        }
+
+        $filteredBookingIds = $bookings->pluck('id');
         $periodDays = max(1, $startDate->copy()->startOfDay()->diffInDays($endDate->copy()->endOfDay()) + 1);
 
         $perVehicle = $vehicles->map(function (Vehicle $v) use ($bookings, $periodDays) {
@@ -46,7 +62,6 @@ class VehicleStatisticsService
                 $days   = max(1, $bStart->copy()->startOfDay()->diffInDays($bEnd->copy()->startOfDay()) + 1);
                 $usedDays += $days;
 
-                // Cek rasio cuci mobil untuk perjalanan multi-hari (>= 1 hari penuh)
                 if ($bStart->diffInDays($bEnd) >= 1) {
                     $multiDayTrips++;
                     if ($b->endChecklist && $b->endChecklist->is_washed) {
@@ -54,7 +69,6 @@ class VehicleStatisticsService
                     }
                 }
 
-                // Rata-rata durasi aktual dari log keberangkatan & kepulangan
                 if ($b->log && $b->log->checked_out_at && $b->log->checked_in_at) {
                     $actualHoursSum += Carbon::parse($b->log->checked_out_at)
                         ->diffInMinutes(Carbon::parse($b->log->checked_in_at)) / 60;
@@ -84,9 +98,8 @@ class VehicleStatisticsService
             ];
         })->sortByDesc('trip_count')->values();
 
-        // Rekap distribusi sisa BBM akhir pada periode terpilih
         $fuelLevels = VehicleLog::whereIn('vehicle_id', $vehicleIds)
-            ->whereHas('booking', fn ($q) => $q->whereBetween('start_date', [$startDate, $endDate]))
+            ->whereIn('booking_id', $filteredBookingIds)
             ->whereNotNull('end_fuel_level')
             ->selectRaw('end_fuel_level, COUNT(*) as total')
             ->groupBy('end_fuel_level')
@@ -103,17 +116,9 @@ class VehicleStatisticsService
                 'avg_utilization'   => $perVehicle->count() > 0 ? round($perVehicle->avg('utilization_rate'), 1) : 0,
             ],
             'charts' => [
-                'usage_labels' => $perVehicle->pluck('label')->values(),
-                'usage_trips'  => $perVehicle->pluck('trip_count')->values(),
-                'usage_days'   => $perVehicle->pluck('used_days')->values(),
-                'type_split'   => [
-                    'Operational' => $vehicles->where('type', 'operational')->count(),
-                    'Monitoring'  => $vehicles->where('type', 'monitoring')->count(),
-                ],
-                'drivetrain_split' => [
-                    '2WD' => $vehicles->where('drivetrain', '2wd')->count(),
-                    '4WD' => $vehicles->where('drivetrain', '4wd')->count(),
-                ],
+                'usage_labels'          => $perVehicle->pluck('label')->values(),
+                'usage_trips'           => $perVehicle->pluck('trip_count')->values(),
+                'usage_days'            => $perVehicle->pluck('used_days')->values(),
                 'end_fuel_distribution' => $fuelLevels,
             ],
             'table' => $perVehicle,

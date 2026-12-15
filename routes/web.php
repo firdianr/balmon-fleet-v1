@@ -129,6 +129,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Kelola Akun Pengguna (CRUD User)
         Route::resource('users', UserController::class);
+
+        // Pengaturan Hak Akses Statistik (Role & User Khusus)
+        Route::post('statistics-permissions', [StatisticsController::class, 'updatePermissions'])->name('statistics_permissions.update');
     });
 
     /*

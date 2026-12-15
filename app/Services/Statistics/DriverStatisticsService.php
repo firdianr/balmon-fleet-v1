@@ -9,7 +9,7 @@ use Carbon\Carbon;
 
 class DriverStatisticsService
 {
-    public function getStats(Carbon $startDate, Carbon $endDate): array
+    public function getStats(Carbon $startDate, Carbon $endDate, ?array $teamUserIds = null): array
     {
         $drivers = User::where('role', 'driver')
             ->where('is_active', true)
@@ -24,6 +24,22 @@ class DriverStatisticsService
             ->whereIn('status', $validStatuses)
             ->whereBetween('start_date', [$startDate, $endDate])
             ->get();
+
+        if ($teamUserIds !== null) {
+            $bookings = $bookings->filter(function (Booking $b) use ($teamUserIds) {
+                if (in_array((int) $b->user_id, $teamUserIds, true)) {
+                    return true;
+                }
+                if (is_array($b->participants)) {
+                    foreach ($b->participants as $pid) {
+                        if (in_array((int) $pid, $teamUserIds, true)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            })->values();
+        }
 
         $attendances = DriverAttendance::whereIn('user_id', $driverIds)
             ->where('process_status', 'approved')
@@ -49,7 +65,6 @@ class DriverStatisticsService
                 $bEnd   = Carbon::parse($b->end_date);
                 $dutyDays += max(1, $bStart->copy()->startOfDay()->diffInDays($bEnd->copy()->startOfDay()) + 1);
 
-                // Evaluasi ketepatan waktu pengembalian (checked_in_at <= end_date)
                 if ($b->log && $b->log->checked_in_at) {
                     $loggedCount++;
                     if (Carbon::parse($b->log->checked_in_at)->lte($bEnd)) {
@@ -57,13 +72,11 @@ class DriverStatisticsService
                     }
                 }
 
-                // Evaluasi kelengkapan checklist awal & akhir
                 if ($b->startChecklist && $b->endChecklist) {
                     $completeChecklistCount++;
                 }
             }
 
-            // Hitung hari ketidakhadiran per kategori (cuti, sakit, izin, service, non_active)
             $dAttendances = $attendances->where('user_id', $driver->id);
             $absenceByType = [
                 'cuti'       => 0,
@@ -106,11 +119,11 @@ class DriverStatisticsService
 
         return [
             'kpi' => [
-                'total_drivers'    => $drivers->count(),
+                'total_drivers'      => $drivers->count(),
                 'total_driver_trips' => $bookings->count(),
-                'avg_trips_driver' => $drivers->count() > 0 ? round($bookings->count() / $drivers->count(), 1) : 0,
-                'avg_availability' => $perDriver->count() > 0 ? round($perDriver->avg('availability_rate'), 1) : 100,
-                'avg_on_time_rate' => $perDriver->count() > 0 ? round($perDriver->avg('on_time_rate'), 1) : 100,
+                'avg_trips_driver'   => $drivers->count() > 0 ? round($bookings->count() / $drivers->count(), 1) : 0,
+                'avg_availability'   => $perDriver->count() > 0 ? round($perDriver->avg('availability_rate'), 1) : 100,
+                'avg_on_time_rate'   => $perDriver->count() > 0 ? round($perDriver->avg('on_time_rate'), 1) : 100,
             ],
             'charts' => [
                 'driver_names'  => $perDriver->pluck('name')->values(),

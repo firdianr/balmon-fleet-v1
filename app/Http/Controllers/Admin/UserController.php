@@ -214,6 +214,7 @@ class UserController extends Controller
         // Kirim WA hanya jika ada perubahan penting & bukan sedang mengedit akun sendiri
         if ($hasImportantChange && !$isSelf) {
             $adminName = $request->user()->name;
+            $adminPhone = $request->user()->phone;
             $detailText = implode("\n", $changes);
 
             if (!empty($user->phone)) {
@@ -221,7 +222,7 @@ class UserController extends Controller
                     . "Data akun Anda pada sistem *Peminjaman Kendaraan Dinas (BALMON-FLEET)* telah diperbarui oleh Admin (*{$adminName}*).\n\n"
                     . "*Rincian Perubahan:*\n{$detailText}\n\n"
                     . ($plainPassword ? "_Demi keamanan, segera ganti password Anda setelah berhasil login._\n" : "")
-                    . "Jika Anda tidak merasa meminta perubahan ini, segera hubungi Admin.";
+                    . "Jika Anda tidak merasa meminta perubahan ini, segera hubungi Admin (*{$adminName}* - {$adminPhone}).";
 
                 WhatsAppService::sendMessage($user->phone, $message);
             }
@@ -229,7 +230,7 @@ class UserController extends Controller
             if ($phoneChanged && !empty($oldPhone) && $oldPhone !== $user->phone) {
                 $alertOldPhone = "Halo *{$user->name}*,\n\n"
                     . "Nomor WhatsApp yang terhubung dengan akun *Peminjaman Kendaraan Dinas (BALMON-FLEET)* Anda baru saja diubah oleh Admin (*{$adminName}*) ke nomor baru.\n"
-                    . "Jika ini bukan permintaan Anda, segera hubungi Admin.";
+                    . "Jika ini bukan permintaan Anda, segera hubungi Admin (*{$adminName}* - {$adminPhone}).";
 
                 WhatsAppService::sendMessage($oldPhone, $alertOldPhone);
             }

@@ -20,6 +20,7 @@
     <div class="meta">
         Periode: {{ $startDate->format('d/m/Y') }} s/d {{ $endDate->format('d/m/Y') }} |
         Kategori: {{ $vehicleType ? strtoupper($vehicleType) : 'SEMUA' }} |
+        Tim: {{ $department ?: 'SEMUA TIM' }} |
         Dicetak: {{ $generatedAt->format('d/m/Y H:i') }} WIB
     </div>
 
@@ -88,12 +89,44 @@
         </tbody>
     </table>
 
-    <h2>3. REKAPITULASI MOBILITAS PERJALANAN DINAS PEGAWAI</h2>
+    <h2>3. REKAPITULASI AKTIVITAS PER TIM / DEPARTEMEN</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>No</th>
+                <th>Tim / Departemen</th>
+                <th class="text-center">Personel Aktif</th>
+                <th class="text-center">Pemohon Utama</th>
+                <th class="text-center">Anggota Tim</th>
+                <th class="text-center">Total Keterlibatan</th>
+                <th class="text-center">Selesai</th>
+                <th class="text-center">Batal / Ditolak</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($employeeStats['teams'] as $i => $teamRow)
+                <tr>
+                    <td class="text-center">{{ $i + 1 }}</td>
+                    <td>{{ $teamRow['department'] }}</td>
+                    <td class="text-center">{{ $teamRow['member_count'] }}</td>
+                    <td class="text-center">{{ $teamRow['as_requester'] }}</td>
+                    <td class="text-center">{{ $teamRow['as_participant'] }}</td>
+                    <td class="text-center">{{ $teamRow['total_activity'] }}</td>
+                    <td class="text-center">{{ $teamRow['completed'] }}</td>
+                    <td class="text-center">{{ $teamRow['canceled'] }}</td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+
+    <div class="page-break"></div>
+    <h2>4. REKAPITULASI MOBILITAS PERJALANAN DINAS PEGAWAI</h2>
     <table>
         <thead>
             <tr>
                 <th>No</th>
                 <th>Nama Pegawai</th>
+                <th>Tim / Departemen</th>
                 <th>Jabatan</th>
                 <th class="text-center">Sebagai Pemohon</th>
                 <th class="text-center">Anggota Tim</th>
@@ -107,6 +140,7 @@
                 <tr>
                     <td class="text-center">{{ $i + 1 }}</td>
                     <td>{{ $row['name'] }}</td>
+                    <td>{{ $row['department'] ?? '-' }}</td>
                     <td>{{ $row['jabatan'] }}</td>
                     <td class="text-center">{{ $row['as_requester'] }}</td>
                     <td class="text-center">{{ $row['as_participant'] }}</td>

@@ -51,10 +51,27 @@ class AppServiceProvider extends ServiceProvider
             return false;
         });
 
-        // 5. Gate Otorisasi Menu Statistik & Laporan
+       // 5. Gate Otorisasi Menu Statistik & Laporan (Kombinasi Role & User Khusus)
         Gate::define('view-statistics', function (User $user) {
-            $allowedRoles = config('permissions.statistics_allowed_roles', ['admin_app', 'admin_lap', 'approver']);
-            return in_array($user->role, $allowedRoles, true);
+            if ($user->role === 'admin_app') {
+                return true;
+            }
+
+            $allowedRoles = \App\Models\AppSetting::getValue(
+                'statistics_allowed_roles',
+                config('permissions.statistics_allowed_roles', ['admin_app'])
+            );
+
+            if (in_array($user->role, (array) $allowedRoles, true)) {
+                return true;
+            }
+
+            $allowedUserIds = array_map('intval', (array) \App\Models\AppSetting::getValue(
+                'statistics_allowed_user_ids',
+                config('permissions.statistics_allowed_user_ids', [])
+            ));
+
+            return in_array((int) $user->id, $allowedUserIds, true);
         });
     }
 }

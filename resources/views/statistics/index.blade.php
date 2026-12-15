@@ -12,11 +12,21 @@
             <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                 <div>
                     <h1 class="text-lg font-bold text-gray-900">Statistik & Analisis Operasional</h1>
-                    <p class="text-xs text-gray-500">Rekapitulasi kinerja armada, beban tugas pengemudi, dan aktivitas perjalanan dinas pegawai.</p>
+                    <p class="text-xs text-gray-500">Rekapitulasi kinerja armada, beban tugas pengemudi, serta aktivitas tim dan pegawai.</p>
                 </div>
 
-                {{-- TOMBOL EXPORT --}}
-                <div class="flex items-center gap-2">
+                {{-- TOMBOL PENGATURAN AKSES (ADMIN APP) & EXPORT --}}
+                <div class="flex flex-wrap items-center gap-2">
+                    @can('admin_app')
+                        <button type="button" @click="showAccessModal = true"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                            </svg>
+                            Atur Hak Akses
+                        </button>
+                    @endcan
+
                     <a href="{{ route('statistics.export.excel', request()->query()) }}"
                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -30,8 +40,8 @@
                 </div>
             </div>
 
-            {{-- FORM FILTER PERIODE & JENIS KENDARAAN --}}
-            <form method="GET" action="{{ route('statistics.index') }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-3 border-t border-gray-100">
+            {{-- FORM FILTER PERIODE, KATEGORI ARMADA, & TIM --}}
+            <form method="GET" action="{{ route('statistics.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-gray-100">
                 <div>
                     <label class="block text-[11px] font-bold text-gray-600 mb-1">Tanggal Mulai</label>
                     <input type="date" name="start_date" value="{{ $startDate }}"
@@ -50,9 +60,24 @@
                         <option value="monitoring" @selected($vehicleType === 'monitoring')>Monitoring</option>
                     </select>
                 </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-600 mb-1">Tim / Departemen</label>
+                    <select name="department" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="">Semua Tim</option>
+                        @foreach($departments as $deptOption)
+                            <option value="{{ $deptOption }}" @selected($department === $deptOption)>
+                                {{ $deptOption }}
+                            </option>
+                        @endforeach
+                        <option value="{{ \App\Services\Statistics\EmployeeStatisticsService::UNASSIGNED_TEAM }}"
+                                @selected($department === \App\Services\Statistics\EmployeeStatisticsService::UNASSIGNED_TEAM)>
+                            {{ \App\Services\Statistics\EmployeeStatisticsService::UNASSIGNED_TEAM }}
+                        </option>
+                    </select>
+                </div>
                 <div class="flex items-end gap-2">
                     <button type="submit" class="flex-1 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">
-                        Terapkan Filter
+                        Terapkan
                     </button>
                     <a href="{{ route('statistics.index') }}" class="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition">
                         Reset
@@ -76,7 +101,7 @@
             <button type="button" @click="switchTab('employee')"
                     :class="activeTab === 'employee' ? 'bg-indigo-600 text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'"
                     class="px-4 py-2 rounded-xl text-xs font-bold transition">
-                3. Statistik Pegawai
+                3. Statistik Pegawai & Tim
             </button>
         </div>
 
@@ -93,7 +118,7 @@
                 <div class="bg-white p-4 rounded-2xl border border-gray-200">
                     <p class="text-[11px] font-bold text-gray-400 uppercase">Total Perjalanan</p>
                     <p class="text-2xl font-extrabold text-indigo-600 mt-1">{{ $vehicleStats['kpi']['total_trips'] }}</p>
-                    <p class="text-[11px] text-gray-500 mt-1">Transaksi valid pada periode ini</p>
+                    <p class="text-[11px] text-gray-500 mt-1">Transaksi valid pada filter ini</p>
                 </div>
                 <div class="bg-white p-4 rounded-2xl border border-gray-200">
                     <p class="text-[11px] font-bold text-gray-400 uppercase">Rata-rata Utilisasi</p>
@@ -227,7 +252,7 @@
         </div>
 
         {{-- ============================================================== --}}
-        {{-- TAB 3: STATISTIK PEGAWAI                                       --}}
+        {{-- TAB 3: STATISTIK PEGAWAI & TIM                                 --}}
         {{-- ============================================================== --}}
         <div x-show="activeTab === 'employee'" x-cloak class="space-y-6">
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -250,6 +275,47 @@
                 </div>
             </div>
 
+            {{-- GRAFIK & TABEL PER TIM (DEPARTEMEN) --}}
+            <div class="bg-white p-5 rounded-2xl border border-gray-200 space-y-4">
+                <div>
+                    <h3 class="text-xs font-bold text-gray-800 uppercase tracking-wider">Aktivitas Perjalanan Dinas per Tim / Departemen</h3>
+                    <p class="text-[11px] text-gray-500">Menghitung keterlibatan personel tim baik sebagai Pemohon Utama maupun sebagai Anggota Tim (Partisipan).</p>
+                </div>
+                <div class="h-72"><canvas id="teamComparisonChart"></canvas></div>
+
+                <div class="overflow-x-auto pt-2 border-t border-gray-100">
+                    <table class="min-w-full divide-y divide-gray-200 text-xs">
+                        <thead class="bg-gray-50 text-gray-600 font-bold">
+                            <tr>
+                                <th class="px-4 py-3 text-left">Tim / Departemen</th>
+                                <th class="px-4 py-3 text-center">Personel Aktif</th>
+                                <th class="px-4 py-3 text-center">Pemohon Utama</th>
+                                <th class="px-4 py-3 text-center">Anggota Tim</th>
+                                <th class="px-4 py-3 text-center">Total Keterlibatan</th>
+                                <th class="px-4 py-3 text-center">Trip Selesai</th>
+                                <th class="px-4 py-3 text-center">Batal / Ditolak</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @forelse($employeeStats['teams'] as $teamRow)
+                                <tr class="hover:bg-gray-50">
+                                    <td class="px-4 py-3 font-bold text-gray-900 max-w-md">{{ $teamRow['department'] }}</td>
+                                    <td class="px-4 py-3 text-center text-gray-600">{{ $teamRow['member_count'] }}</td>
+                                    <td class="px-4 py-3 text-center font-semibold text-indigo-600">{{ $teamRow['as_requester'] }}</td>
+                                    <td class="px-4 py-3 text-center font-semibold text-sky-600">{{ $teamRow['as_participant'] }}</td>
+                                    <td class="px-4 py-3 text-center font-extrabold text-gray-900">{{ $teamRow['total_activity'] }}</td>
+                                    <td class="px-4 py-3 text-center text-emerald-700">{{ $teamRow['completed'] }}</td>
+                                    <td class="px-4 py-3 text-center text-rose-600">{{ $teamRow['canceled'] }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">Tidak ada data tim.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {{-- GRAFIK TREN & TOP 10 PEGAWAI --}}
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div class="bg-white p-5 rounded-2xl border border-gray-200">
                     <h3 class="text-xs font-bold text-gray-800 uppercase tracking-wider mb-4">Tren Perjalanan Dinas Bulanan</h3>
@@ -261,6 +327,7 @@
                 </div>
             </div>
 
+            {{-- TABEL REKAP PER NAMA PEGAWAI --}}
             <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden">
                 <div class="px-5 py-4 border-b border-gray-100">
                     <h3 class="text-xs font-bold text-gray-800 uppercase tracking-wider">Rekap Mobilitas per Nama Pegawai</h3>
@@ -270,6 +337,7 @@
                         <thead class="bg-gray-50 text-gray-600 font-bold">
                             <tr>
                                 <th class="px-4 py-3 text-left">Nama Pegawai</th>
+                                <th class="px-4 py-3 text-left">Tim / Departemen</th>
                                 <th class="px-4 py-3 text-left">Jabatan</th>
                                 <th class="px-4 py-3 text-center">Sebagai Pemohon</th>
                                 <th class="px-4 py-3 text-center">Ikut Tim (Partisipan)</th>
@@ -281,7 +349,8 @@
                         <tbody class="divide-y divide-gray-100">
                             @forelse($employeeStats['table'] as $row)
                                 <tr class="hover:bg-gray-50">
-                                    <td class="px-4 py-3 font-bold text-gray-900">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 font-bold text-gray-900 whitespace-nowrap">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 text-gray-600 max-w-xs">{{ $row['department'] }}</td>
                                     <td class="px-4 py-3 text-gray-600">{{ $row['jabatan'] }}</td>
                                     <td class="px-4 py-3 text-center font-semibold text-indigo-600">{{ $row['as_requester'] }}</td>
                                     <td class="px-4 py-3 text-center">{{ $row['as_participant'] }}</td>
@@ -290,20 +359,135 @@
                                     <td class="px-4 py-3 text-center text-rose-600">{{ $row['canceled'] }}</td>
                                 </tr>
                             @empty
-                                <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">Belum ada aktivitas perjalanan dinas pada periode ini.</td></tr>
+                                <tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">Belum ada aktivitas perjalanan dinas pada filter ini.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
                 </div>
             </div>
         </div>
+
+        {{-- ============================================================== --}}
+        {{-- MODAL PENGATURAN HAK AKSES STATISTIK (KHUSUS ADMIN APP)         --}}
+        {{-- ============================================================== --}}
+        @can('admin_app')
+            <div x-show="showAccessModal" x-cloak
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
+                <div @click.outside="showAccessModal = false"
+                     class="bg-white rounded-2xl border border-gray-200 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+                    <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-bold text-gray-900">Pengaturan Hak Akses Data Statistik</h3>
+                            <p class="text-xs text-gray-500">Pilih role maupun pegawai tertentu yang diizinkan melihat halaman statistik.</p>
+                        </div>
+                        <button type="button" @click="showAccessModal = false" class="text-gray-400 hover:text-gray-600">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+
+                    <form method="POST" action="{{ route('admin_app.statistics_permissions.update') }}" class="flex-1 overflow-y-auto p-6 space-y-5">
+                        @csrf
+
+                        {{-- 1. HAK AKSES BERDASARKAN ROLE --}}
+                        <div>
+                            <label class="block text-xs font-bold text-gray-800 uppercase tracking-wider mb-2">1. Berdasarkan Role Pengguna</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                @php
+                                    $roleOptions = [
+                                        'admin_app' => 'Admin Aplikasi (Wajib Aktif)',
+                                        'admin_lap' => 'Admin Lapangan',
+                                        'approver'  => 'Approver / Kepala Kantor',
+                                        'pegawai'   => 'Pegawai',
+                                        'driver'    => 'Driver / Pengemudi',
+                                    ];
+                                @endphp
+                                @foreach($roleOptions as $roleKey => $roleLabel)
+                                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer">
+                                        <input type="checkbox"
+                                               name="allowed_roles[]"
+                                               value="{{ $roleKey }}"
+                                               @checked($roleKey === 'admin_app' || in_array($roleKey, $allowedRoles, true))
+                                               @disabled($roleKey === 'admin_app')
+                                               class="rounded text-indigo-600 focus:ring-indigo-500">
+                                        <span class="text-xs font-semibold text-gray-800">{{ $roleLabel }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        {{-- 2. HAK AKSES KHUSUS PER PEGAWAI / USER --}}
+                        <div class="space-y-2">
+                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                <label class="block text-xs font-bold text-gray-800 uppercase tracking-wider">2. Akses Khusus per Pegawai / User</label>
+                                <input type="text" x-model="userSearch" placeholder="Cari nama, NIP, atau tim..."
+                                       class="rounded-xl border-gray-300 text-xs px-3 py-1.5 w-full sm:w-64 focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <p class="text-[11px] text-gray-500">Pegawai yang dicentang di bawah ini tetap dapat mengakses statistik meskipun rolenya tidak dicentang di atas.</p>
+
+                            <div class="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-60 overflow-y-auto">
+                                @foreach($manageableUsers as $u)
+                                    @php
+                                        $searchIndex = strtolower($u->name . ' ' . ($u->nip ?? '') . ' ' . ($u->department ?? '') . ' ' . $u->role);
+                                    @endphp
+                                    <label x-show="!userSearch || @js($searchIndex).includes(userSearch.toLowerCase())"
+                                           class="flex items-start gap-3 p-3 hover:bg-gray-50 cursor-pointer">
+                                        <input type="checkbox"
+                                               name="allowed_user_ids[]"
+                                               value="{{ $u->id }}"
+                                               @checked(in_array((int) $u->id, $allowedUserIds, true))
+                                               class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500">
+                                        <div class="flex-1 min-w-0">
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-xs font-bold text-gray-900">{{ $u->name }}</span>
+                                                <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-gray-100 text-gray-600 uppercase">{{ $u->role }}</span>
+                                            </div>
+                                            <p class="text-[11px] text-gray-500 truncate">{{ $u->department ?: 'Tanpa Tim' }}</p>
+                                        </div>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        <div class="pt-4 border-t border-gray-100 flex justify-end gap-2">
+                            <button type="button" @click="showAccessModal = false"
+                                    class="px-4 py-2 rounded-xl text-xs font-bold bg-gray-100 text-gray-700 hover:bg-gray-200 transition">
+                                Batal
+                            </button>
+                            <button type="submit"
+                                    class="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition">
+                                Simpan Hak Akses
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @endcan
     </div>
 
     <script>
         function statisticsDashboard(payload) {
             return {
                 activeTab: 'vehicle',
+                showAccessModal: false,
+                userSearch: '',
                 charts: {},
+
+                wrapLabel(text, maxLen = 34) {
+                    if (!text || text.length <= maxLen) return text;
+                    const words = text.split(' ');
+                    const lines = [];
+                    let current = '';
+                    for (const w of words) {
+                        if ((current + ' ' + w).trim().length > maxLen) {
+                            if (current) lines.push(current.trim());
+                            current = w;
+                        } else {
+                            current = (current + ' ' + w).trim();
+                        }
+                    }
+                    if (current) lines.push(current.trim());
+                    return lines;
+                },
 
                 initCharts() {
                     const start = () => {
@@ -394,6 +578,29 @@
                 },
 
                 renderEmployeeCharts() {
+                    if (!this.charts.eTeam) {
+                        const wrappedTeamLabels = (payload.employee.charts.team_labels || []).map(l => this.wrapLabel(l, 34));
+                        this.charts.eTeam = new Chart(document.getElementById('teamComparisonChart'), {
+                            type: 'bar',
+                            data: {
+                                labels: wrappedTeamLabels,
+                                datasets: [
+                                    { label: 'Pemohon Utama', data: payload.employee.charts.team_requester, backgroundColor: '#4f46e5', borderRadius: 4 },
+                                    { label: 'Anggota Tim (Partisipan)', data: payload.employee.charts.team_participant, backgroundColor: '#0ea5e9', borderRadius: 4 }
+                                ]
+                            },
+                            options: {
+                                indexAxis: 'y',
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                scales: {
+                                    x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+                                    y: { stacked: true }
+                                }
+                            }
+                        });
+                    }
+
                     if (!this.charts.eTrend) {
                         this.charts.eTrend = new Chart(document.getElementById('employeeTrendChart'), {
                             type: 'line',
