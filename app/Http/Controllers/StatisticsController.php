@@ -109,6 +109,12 @@ class StatisticsController extends Controller
 
     public function updatePermissions(Request $request)
     {
+        abort_unless(
+            $request->user()->role === 'admin_app',
+            403,
+            'Hanya Admin Aplikasi yang berhak mengubah hak akses statistik.'
+        );
+        
         $validated = $request->validate([
             'allowed_roles'      => ['nullable', 'array'],
             'allowed_roles.*'    => ['in:admin_app,admin_lap,approver,pegawai,driver'],

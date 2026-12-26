@@ -197,8 +197,15 @@ class FeedbackController extends Controller
     public function destroy(Request $request, Feedback $feedback)
     {
         $user = $request->user();
-        $canDelete = $user->isAdminApp() || ((int) $feedback->user_id === (int) $user->id && $feedback->status === 'new');
-        abort_unless($canDelete, 403);
+        if ($user->role !== 'admin_app') {
+            abort_unless(
+                (int) $feedback->user_id === (int) $user->id
+                && $feedback->status === 'new'
+                && is_null($feedback->replied_at),
+                403,
+                'Feedback yang sudah ditinjau atau ditanggapi tidak dapat dihapus.'
+            );
+        }
 
         if ($feedback->screenshot_path && Storage::disk('local')->exists($feedback->screenshot_path)) {
             Storage::disk('local')->delete($feedback->screenshot_path);

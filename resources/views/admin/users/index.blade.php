@@ -242,7 +242,7 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
 
             {{-- NOTIFIKASI SUKSES --}}
-            @if(session('success'))
+            {{-- @if(session('success'))
                 <div class="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl shadow-xs flex items-center gap-3">
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-600 shrink-0 fill-none stroke-current stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
@@ -250,7 +250,7 @@
                     </svg>
                     <span class="text-sm font-bold">{{ session('success') }}</span>
                 </div>
-            @endif
+            @endif --}}
 
             {{-- NOTIFIKASI ERROR VALIDASI / IMPORT --}}
             @if($errors->any())

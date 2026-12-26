@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -16,6 +17,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Storage::fake('local');
     Storage::fake('public');
+    Queue::fake();
     Mail::fake();
     Http::fake(['*/send-message' => Http::response(['status' => true], 200)]);
 });

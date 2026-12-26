@@ -17,7 +17,7 @@ class EnsureUserIsActive
             $request->session()->regenerateToken();
 
             return redirect()->route('login')->withErrors([
-                'email' => 'Sesi diakhiri karena akun Anda telah dinonaktifkan oleh Administrator.',
+                'login' => 'Sesi diakhiri karena akun Anda telah dinonaktifkan oleh Administrator.',
             ]);
         }
 

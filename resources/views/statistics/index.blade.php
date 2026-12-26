@@ -43,26 +43,26 @@
             {{-- FORM FILTER PERIODE, KATEGORI ARMADA, & TIM --}}
             <form method="GET" action="{{ route('statistics.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-gray-100">
                 <div>
-                    <label class="block text-[11px] font-bold text-gray-600 mb-1">Tanggal Mulai</label>
-                    <input type="date" name="start_date" value="{{ $startDate }}"
+                    <label for="filter_start_date" class="block text-[11px] font-bold text-gray-600 mb-1">Tanggal Mulai</label>
+                    <input type="date" id="filter_start_date" name="start_date" value="{{ $startDate }}"
                            class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                 </div>
                 <div>
-                    <label class="block text-[11px] font-bold text-gray-600 mb-1">Tanggal Akhir</label>
-                    <input type="date" name="end_date" value="{{ $endDate }}"
+                    <label for="filter_end_date" class="block text-[11px] font-bold text-gray-600 mb-1">Tanggal Akhir</label>
+                    <input type="date" id="filter_end_date" name="end_date" value="{{ $endDate }}"
                            class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                 </div>
                 <div>
-                    <label class="block text-[11px] font-bold text-gray-600 mb-1">Kategori Armada</label>
-                    <select name="vehicle_type" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
+                    <label for="filter_vehicle_type" class="block text-[11px] font-bold text-gray-600 mb-1">Kategori Armada</label>
+                    <select id="filter_vehicle_type" name="vehicle_type" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                         <option value="">Semua Kategori</option>
                         <option value="operational" @selected($vehicleType === 'operational')>Operational</option>
                         <option value="monitoring" @selected($vehicleType === 'monitoring')>Monitoring</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-[11px] font-bold text-gray-600 mb-1">Tim / Departemen</label>
-                    <select name="department" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
+                    <label for="filter_department" class="block text-[11px] font-bold text-gray-600 mb-1">Tim / Departemen</label>
+                    <select id="filter_department" name="department" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                         <option value="">Semua Tim</option>
                         @foreach($departments as $deptOption)
                             <option value="{{ $deptOption }}" @selected($department === $deptOption)>
@@ -380,7 +380,7 @@
                             <h3 class="text-sm font-bold text-gray-900">Pengaturan Hak Akses Data Statistik</h3>
                             <p class="text-xs text-gray-500">Pilih role maupun pegawai tertentu yang diizinkan melihat halaman statistik.</p>
                         </div>
-                        <button type="button" @click="showAccessModal = false" class="text-gray-400 hover:text-gray-600">
+                        <button type="button" @click="showAccessModal = false" aria-label="Tutup modal hak akses" class="text-gray-400 hover:text-gray-600">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
                     </div>
@@ -418,9 +418,9 @@
                         {{-- 2. HAK AKSES KHUSUS PER PEGAWAI / USER --}}
                         <div class="space-y-2">
                             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                <label class="block text-xs font-bold text-gray-800 uppercase tracking-wider">2. Akses Khusus per Pegawai / User</label>
-                                <input type="text" x-model="userSearch" placeholder="Cari nama, NIP, atau tim..."
-                                       class="rounded-xl border-gray-300 text-xs px-3 py-1.5 w-full sm:w-64 focus:ring-indigo-500 focus:border-indigo-500">
+                                <label for="access_user_search" class="block text-xs font-bold text-gray-800 uppercase tracking-wider">2. Akses Khusus per Pegawai / User</label>
+                                <input type="text" id="access_user_search" x-model="userSearch" placeholder="Cari nama, NIP, atau tim..."
+                                    class="rounded-xl border-gray-300 text-xs px-3 py-1.5 w-full sm:w-64 focus:ring-indigo-500 focus:border-indigo-500">
                             </div>
                             <p class="text-[11px] text-gray-500">Pegawai yang dicentang di bawah ini tetap dapat mengakses statistik meskipun rolenya tidak dicentang di atas.</p>
 

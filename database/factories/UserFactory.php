@@ -36,6 +36,7 @@ class UserFactory extends Factory
             'role'              => 'pegawai',
             'phone'             => '081234567890',
             'pangkat'           => 'Penata Muda (III/a)',
+            'is_active'         => true,
             'jabatan'           => 'Pengendali Frekuensi Radio',
             'department'        => 'Tim Operasional',
             'remember_token'    => Str::random(10),
@@ -49,6 +50,13 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
+        ]);
+    }
+
+    public function inactive(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_active' => false,
         ]);
     }
 }

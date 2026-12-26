@@ -69,7 +69,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/', [DraftBookingController::class, 'store'])->name('store');
         Route::get('/{draftBooking}/edit', [DraftBookingController::class, 'edit'])->name('edit');
         Route::put('/{draftBooking}', [DraftBookingController::class, 'update'])->name('update');
-        Route::post('/{draftBooking}/review', [DraftBookingController::class, 'review'])->name('review');
         Route::delete('/{draftBooking}', [DraftBookingController::class, 'destroy'])->name('destroy');
     });
 

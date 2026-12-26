@@ -70,6 +70,10 @@ class ProfileController extends Controller
 
         Auth::logout();
 
+        if ($user->profile_photo && Storage::disk('local')->exists($user->profile_photo)) {
+            Storage::disk('local')->delete($user->profile_photo);
+        }
+
         $user->delete();
 
         $request->session()->invalidate();

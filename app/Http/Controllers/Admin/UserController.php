@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
@@ -205,7 +206,7 @@ class UserController extends Controller
         if ($user->isDirty('jabatan'))    $changes[] = "• *Jabatan:* " . ($user->jabatan ?: '-');
         if ($user->isDirty('department')) $changes[] = "• *Unit Kerja:* " . ($user->department ?: '-');
         if ($user->isDirty('phone'))      $changes[] = "• *No. WhatsApp:* " . ($user->phone ?: '-');
-        if ($plainPassword !== null)      $changes[] = "• *Password Baru:* `{$plainPassword}`";
+        if ($plainPassword !== null)      $changes[] = "• *Password Baru:* Telah direset oleh Admin (hubungi Admin jika Anda belum menerima kredensial baru).";
 
         $phoneChanged = $user->isDirty('phone');
 
@@ -224,7 +225,14 @@ class UserController extends Controller
                     . ($plainPassword ? "_Demi keamanan, segera ganti password Anda setelah berhasil login._\n" : "")
                     . "Jika Anda tidak merasa meminta perubahan ini, segera hubungi Admin (*{$adminName}* - {$adminPhone}).";
 
-                WhatsAppService::sendMessage($user->phone, $message);
+                try {
+                    WhatsAppService::sendMessage($user->phone, $message);
+                } catch (\Throwable $e) {
+                    Log::warning('Gagal mengirim WA pembaruan akun ke nomor baru.', [
+                        'user_id' => $user->id,
+                        'error'   => $e->getMessage(),
+                    ]);
+                }
             }
 
             if ($phoneChanged && !empty($oldPhone) && $oldPhone !== $user->phone) {
@@ -232,7 +240,14 @@ class UserController extends Controller
                     . "Nomor WhatsApp yang terhubung dengan akun *Peminjaman Kendaraan Dinas (BALMON-FLEET)* Anda baru saja diubah oleh Admin (*{$adminName}*) ke nomor baru.\n"
                     . "Jika ini bukan permintaan Anda, segera hubungi Admin (*{$adminName}* - {$adminPhone}).";
 
-                WhatsAppService::sendMessage($oldPhone, $alertOldPhone);
+                try {
+                    WhatsAppService::sendMessage($oldPhone, $alertOldPhone);
+                } catch (\Throwable $e) {
+                    Log::warning('Gagal mengirim WA peringatan perubahan nomor ke nomor lama.', [
+                        'user_id' => $user->id,
+                        'error'   => $e->getMessage(),
+                    ]);
+                }
             }
         }
 

@@ -58,11 +58,13 @@
             {{-- FILTER ADMIN --}}
             <form method="GET" action="{{ route('feedbacks.index') }}" class="bg-white p-4 rounded-2xl border border-gray-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
-                    <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari pengirim atau isi pesan..."
+                    <label for="feedback_filter_q" class="sr-only">Cari pengirim atau isi pesan</label>
+                    <input type="text" id="feedback_filter_q" name="q" value="{{ request('q') }}" placeholder="Cari pengirim atau isi pesan..."
                            class="w-full rounded-xl border-gray-300 text-xs focus:ring-indigo-500 focus:border-indigo-500">
                 </div>
                 <div>
-                    <select name="status" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
+                    <label for="feedback_filter_status" class="sr-only">Filter Status</label>
+                    <select id="feedback_filter_status" name="status" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                         <option value="">Semua Status</option>
                         <option value="new" @selected(request('status') === 'new')>Baru</option>
                         <option value="in_review" @selected(request('status') === 'in_review')>Sedang Diproses</option>
@@ -71,7 +73,8 @@
                     </select>
                 </div>
                 <div>
-                    <select name="category" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
+                    <label for="feedback_filter_category" class="sr-only">Filter Kategori</label>
+                    <select id="feedback_filter_category" name="category" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                         <option value="">Semua Kategori</option>
                         <option value="bug" @selected(request('category') === 'bug')>Lapor Bug / Error</option>
                         <option value="suggestion" @selected(request('category') === 'suggestion')>Saran & Ide Fitur</option>
@@ -80,7 +83,8 @@
                     </select>
                 </div>
                 <div>
-                    <select name="rating" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
+                    <label for="feedback_filter_rating" class="sr-only">Filter Rating</label>
+                    <select id="feedback_filter_rating" name="rating" class="w-full rounded-xl border-gray-300 text-xs font-semibold focus:ring-indigo-500 focus:border-indigo-500">
                         <option value="">Semua Rating</option>
                         @for($r = 5; $r >= 1; $r--)
                             <option value="{{ $r }}" @selected((int) request('rating') === $r)>{{ $r }} Bintang</option>
@@ -197,9 +201,19 @@
 
                         <div class="flex flex-wrap items-center gap-3 text-[11px]">
                             @if($fb->page_url)
-                                <span class="text-gray-400 truncate max-w-md" title="{{ $fb->page_url }}">
-                                    Halaman: <span class="font-mono text-gray-600">{{ parse_url($fb->page_url, PHP_URL_PATH) ?: '/' }}</span>
-                                </span>
+                                @php
+                                    $displayPath = parse_url($fb->page_url, PHP_URL_PATH) ?: $fb->page_url;
+                                @endphp
+                                <div class="flex items-center gap-1.5 text-[11px] text-gray-500">
+                                    <span class="shrink-0">Halaman:</span>
+                                    <a href="{{ $fb->page_url }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="{{ $fb->page_url }}"
+                                    class="font-mono text-indigo-600 hover:underline break-all">
+                                        {{ $displayPath }}
+                                    </a>
+                                </div>
                             @endif
 
                             @if($fb->screenshot_path)
@@ -221,8 +235,8 @@
                             @method('PATCH')
                             <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
                                 <div>
-                                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Status Tindak Lanjut</label>
-                                    <select name="status" class="w-full rounded-xl border-gray-300 text-xs font-bold focus:ring-indigo-500 focus:border-indigo-500">
+                                    <label for="feedback_status_{{ $fb->id }}" class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Status Tindak Lanjut</label>
+                                    <select id="feedback_status_{{ $fb->id }}" name="status" class="w-full rounded-xl border-gray-300 text-xs font-bold focus:ring-indigo-500 focus:border-indigo-500">
                                         <option value="new" @selected($fb->status === 'new')>Baru</option>
                                         <option value="in_review" @selected($fb->status === 'in_review')>Sedang Diproses</option>
                                         <option value="resolved" @selected($fb->status === 'resolved')>Selesai / Diperbaiki</option>
@@ -230,9 +244,10 @@
                                     </select>
                                 </div>
                                 <div class="md:col-span-3">
-                                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Tanggapan ke Pengirim (Opsional)</label>
+                                    <label for="feedback_reply_{{ $fb->id }}" class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Tanggapan ke Pengirim (Opsional)</label>
                                     <div class="flex flex-col sm:flex-row gap-2">
                                         <input type="text"
+                                               id="feedback_reply_{{ $fb->id }}"
                                                name="admin_reply"
                                                value="{{ $fb->admin_reply }}"
                                                placeholder="Tulis balasan atau keterangan perbaikan untuk pengguna..."
@@ -276,7 +291,7 @@
         </div>
 
         {{-- LIGHTBOX PREVIEW SCREENSHOT --}}
-        <div x-show="previewImage" x-cloak
+        <div x-show="previewImage" x-cloak aria-label="Tutup pratinjau lampiran screenshot"
              @click="previewImage = null"
              @keydown.escape.window="previewImage = null"
              class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/80 p-4">
@@ -346,7 +361,7 @@
         </div>
         {{-- MODAL EDIT FEEDBACK (KHUSUS STATUS BARU) --}}
         <div x-show="editModal.open"
-             x-cloak
+             x-cloak aria-label="Tutup modal edit feedback"
              @keydown.escape.window="if (!editModal.submitting) editModal.open = false"
              class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-xs p-4 overflow-y-auto">
 
@@ -394,7 +409,7 @@
                     {{-- 1. RATING BINTANG --}}
                     <div>
                         <div class="flex items-center justify-between mb-1.5">
-                            <label class="text-xs font-bold text-gray-700">Penilaian Pengalaman Penggunaan <span class="text-rose-500">*</span></label>
+                            <p class="text-xs font-bold text-gray-700">Penilaian Pengalaman Penggunaan <span class="text-rose-500">*</span></p>
                             <span class="text-[11px] font-bold text-amber-600" x-text="ratingLabels[editModal.hoverRating || editModal.rating]"></span>
                         </div>
                         <div class="flex items-center gap-1.5 bg-gray-50 p-2.5 rounded-xl border border-gray-200 w-fit">
@@ -419,7 +434,7 @@
 
                     {{-- 2. KATEGORI MASUKAN --}}
                     <div>
-                        <label class="block text-xs font-bold text-gray-700 mb-1.5">Kategori <span class="text-rose-500">*</span></label>
+                        <p class="block text-xs font-bold text-gray-700 mb-1.5">Kategori <span class="text-rose-500">*</span></p>
                         <div class="grid grid-cols-2 gap-2">
                             @php
                                 $editCategories = [
@@ -446,8 +461,9 @@
 
                     {{-- 3. JUDUL SINGKAT --}}
                     <div>
-                        <label class="block text-xs font-bold text-gray-700 mb-1">Judul Singkat <span class="text-gray-400 font-normal">(Opsional)</span></label>
+                        <label for="edit_subject" class="block text-xs font-bold text-gray-700 mb-1">Judul Singkat <span class="text-gray-400 font-normal">(Opsional)</span></label>
                         <input type="text"
+                                id="edit_subject"
                                name="subject"
                                x-model="editModal.subject"
                                placeholder="Contoh: Tombol simpan terpotong saat dibuka dari HP"
@@ -459,8 +475,9 @@
 
                     {{-- 4. URAIAN PESAN --}}
                     <div>
-                        <label class="block text-xs font-bold text-gray-700 mb-1">Uraian Kritik, Saran, atau Kendala <span class="text-rose-500">*</span></label>
+                        <label for="edit_message" class="block text-xs font-bold text-gray-700 mb-1">Uraian Kritik, Saran, atau Kendala <span class="text-rose-500">*</span></label>
                         <textarea name="message"
+                                  id="edit_message"
                                   rows="4"
                                   required
                                   x-model="editModal.message"
@@ -473,7 +490,7 @@
 
                     {{-- 5. LAMPIRAN SCREENSHOT (KELOLA LAMPIRAN LAMA / GANTI BARU) --}}
                     <div class="space-y-2">
-                        <label class="block text-xs font-bold text-gray-700">Lampiran Screenshot <span class="text-gray-400 font-normal">(Opsional, JPG/PNG/WEBP maks. 3MB)</span></label>
+                        <p class="block text-xs font-bold text-gray-700">Lampiran Screenshot <span class="text-gray-400 font-normal">(Opsional, JPG/PNG/WEBP maks. 3MB)</span></p>
 
                         <template x-if="editModal.hasExistingScreenshot && !editModal.removeScreenshot && !editModal.fileName">
                             <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50/60 border border-indigo-200/80 text-xs">

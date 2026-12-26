@@ -100,16 +100,17 @@ class BookingController extends Controller
         // 2. Data Master Driver & Pegawai Non-Driver
         $primaryDrivers = User::where('role', 'driver')
             ->orderBy('name', 'asc')
-            ->get(['id', 'name', 'slug', 'role', 'profile_photo', 'updated_at']);
+            ->get(['id', 'name','phone', 'slug', 'role', 'profile_photo', 'updated_at']);
 
         $nonDrivers = User::where('role', '!=', 'driver')
             ->orderBy('name', 'asc')
-            ->get(['id', 'name', 'slug', 'role', 'profile_photo', 'updated_at']);
+            ->get(['id', 'name', 'phone', 'slug', 'role', 'profile_photo', 'updated_at']);
 
         $availableDrivers = $primaryDrivers->concat($nonDrivers)->map(function ($d) {
             return [
                 'id'                => $d->id,
                 'name'              => $d->name,
+                'phone'             => $d->phone,
                 'role'              => $d->role,
                 'profile_photo'     => $d->profile_photo,
                 'profile_photo_url' => $d->profile_photo_url,
@@ -119,7 +120,7 @@ class BookingController extends Controller
         // 3. Data Master Kendaraan Non-Maintenance
         $availableVehicles = Vehicle::where('status', '!=', 'maintenance')
             ->orderBy('code', 'asc')
-            ->get(['id', 'brand', 'model', 'type', 'drivetrain', 'plate_number', 'code', 'photo']);
+            ->get(['id', 'brand', 'model', 'type', 'drivetrain', 'plate_number', 'code', 'photo', 'capacity']);
 
         // 4. Data Master Checklist Aktif (JSON Snapshot)
         $masterChecklists = MasterChecklist::active()
@@ -127,7 +128,7 @@ class BookingController extends Controller
             ->toArray();
 
         // 5. Dataset Jadwal Booking Aktif (Untuk Filter Realtime Alpine.js)
-        $activeBookings = Booking::whereIn('status', ['waiting', 'approved','trip_started', 'on_trip', 'trip_completed', 'returned', 'checked'])
+        $activeBookings = Booking::whereIn('status', ['waiting', 'approved', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked'])
             ->whereNotNull('vehicle_id')
             ->select('id', 'vehicle_id', 'driver_id', 'start_date', 'end_date')
             ->get()
@@ -136,21 +137,29 @@ class BookingController extends Controller
                     'id'         => $b->id,
                     'vehicle_id' => $b->vehicle_id,
                     'driver_id'  => $b->driver_id,
-                    'start_date' => $b->start_date->format('Y-m-d H:i:s'),
-                    'end_date'   => $b->end_date->format('Y-m-d H:i:s'),
+                    'start_date' => $b->start_date->toIso8601String(),
+                    'end_date'   => $b->end_date->toIso8601String(),
                 ];
             });
 
-        // 5.5 Dataset Ketidakhadiran Driver (Terbuka/Aktif & Approved)
+        // 5.5 Dataset Ketidakhadiran Driver (Approved) sesuai rentang booking di halaman ini
+        $minBookingStart = $bookings->getCollection()->min('start_date');
+        $maxBookingEnd   = $bookings->getCollection()->max('end_date');
+
         $attendances = DriverAttendance::where('process_status', 'approved')
-            ->where('end_date', '>=', Carbon::today())
+            ->when($minBookingStart && $maxBookingEnd, function ($query) use ($minBookingStart, $maxBookingEnd) {
+                $query->where('end_date', '>=', Carbon::parse($minBookingStart)->startOfDay())
+                      ->where('start_date', '<=', Carbon::parse($maxBookingEnd)->endOfDay());
+            }, function ($query) {
+                $query->where('end_date', '>=', Carbon::today());
+            })
             ->get(['id', 'user_id', 'start_date', 'end_date', 'status'])
             ->map(function ($att) {
                 return [
                     'id'         => $att->id,
                     'driver_id'  => $att->user_id,
-                    'start_date' => $att->start_date->format('Y-m-d H:i:s'),
-                    'end_date'   => $att->end_date->format('Y-m-d H:i:s'),
+                    'start_date' => $att->start_date->toIso8601String(),
+                    'end_date'   => $att->end_date->toIso8601String(),
                     'status'     => $att->status,
                 ];
             });
