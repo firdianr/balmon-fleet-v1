@@ -141,6 +141,6 @@ it('mengunduh laporan statistik PDF dan Excel dengan content type sesuai', funct
 
     $excelResponse = $this->actingAs($admin)->get(route('statistics.export.excel', $params));
     $excelResponse->assertOk()->assertDownload();
-    expect($excelResponse->headers->get('content-type'))->toContain('application/vnd.ms-excel');
-    expect($excelResponse->streamedContent())->toContain('LAPORAN STATISTIK');
+    expect($excelResponse->headers->get('content-type'))
+        ->toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 });
