@@ -1229,17 +1229,27 @@
                                         </div>
                                     </td>
                                     
-                                    {{-- KOLOM 2: PEMINJAM DENGAN AVATAR INISIAL --}}
+                                    {{-- KOLOM 2: PEMINJAM DENGAN FOTO PROFIL / AVATAR INISIAL --}}
                                     <td class="py-3.5 px-3 align-middle max-w-[175px]">
                                         <div class="flex items-center gap-2.5 min-w-0">
-                                            <div class="w-8 h-8 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0"
-                                                 x-text="getInitials(booking.user?.name)">
+                                            <div x-data="{ imgError: false }" class="relative shrink-0">
+                                                <template x-if="booking.user?.profile_photo && !imgError">
+                                                    <img :src="booking.user.profile_photo_url || ('/storage/' + booking.user.profile_photo)"
+                                                        :alt="booking.user?.name || 'Pemohon'"
+                                                        x-on:error="imgError = true"
+                                                        class="w-8 h-8 rounded-full object-cover border border-indigo-200/80 shadow-2xs bg-white">
+                                                </template>
+                                                <div x-show="!booking.user?.profile_photo || imgError"
+                                                    x-cloak
+                                                    class="w-8 h-8 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 font-extrabold text-xs flex items-center justify-center select-none"
+                                                    x-text="getInitials(booking.user?.name)">
+                                                </div>
                                             </div>
                                             <div class="min-w-0">
                                                 <p class="font-semibold text-sm text-gray-900 truncate" :title="booking.user?.name" x-text="booking.user ? booking.user.name : '-'"></p>
-                                                <p class="text-xs text-gray-400 truncate" 
-                                                   x-show="Array.isArray(booking.participants) && booking.participants.length > 0"
-                                                   x-text="'+' + booking.participants.length + ' anggota tim'"></p>
+                                                <p class="text-xs text-gray-400 truncate"
+                                                x-show="Array.isArray(booking.participants) && booking.participants.length > 0"
+                                                x-text="'+' + booking.participants.length + ' anggota tim'"></p>
                                             </div>
                                         </div>
                                     </td>
