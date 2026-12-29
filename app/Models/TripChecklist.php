@@ -22,10 +22,13 @@ class TripChecklist extends Model
         'created_by',
     ];
 
-    protected $casts = [
-        'items'     => 'array',
-        'is_washed' => 'boolean',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'items'     => 'array',
+            'is_washed' => 'boolean',
+        ];
+    }
 
     public function booking(): BelongsTo
     {

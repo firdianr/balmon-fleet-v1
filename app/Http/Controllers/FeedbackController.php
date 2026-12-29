@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ReplyFeedbackRequest;
+use App\Http\Requests\StoreFeedbackRequest;
+use App\Http\Requests\UpdateFeedbackRequest;
 use App\Models\Feedback;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class FeedbackController extends Controller
 {
@@ -15,32 +19,34 @@ class FeedbackController extends Controller
         if ($user->isAdminApp()) {
             $query = Feedback::with(['user', 'replier'])->latest();
 
-            if ($request->filled('status')) {
+            if ($request->filled('status') && is_string($request->input('status'))) {
                 $query->where('status', $request->input('status'));
             }
-            if ($request->filled('category')) {
+            if ($request->filled('category') && is_string($request->input('category'))) {
                 $query->where('category', $request->input('category'));
             }
-            if ($request->filled('rating')) {
+            if ($request->filled('rating') && is_numeric($request->input('rating'))) {
                 $query->where('rating', (int) $request->input('rating'));
             }
-            if ($request->filled('q')) {
+            if ($request->filled('q') && is_string($request->input('q'))) {
                 $search = trim($request->input('q'));
-                $query->where(function ($q) use ($search) {
-                    $q->where('subject', 'like', "%{$search}%")
-                      ->orWhere('message', 'like', "%{$search}%")
-                      ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"));
-                });
+                if ($search !== '') {
+                    $query->where(function ($q) use ($search) {
+                        $q->where('subject', 'like', "%{$search}%")
+                            ->orWhere('message', 'like', "%{$search}%")
+                            ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"));
+                    });
+                }
             }
 
             $feedbacks = $query->paginate(12)->withQueryString();
 
             $stats = [
-                'total'     => Feedback::count(),
-                'new'       => Feedback::where('status', 'new')->count(),
-                'in_review' => Feedback::where('status', 'in_review')->count(),
-                'resolved'  => Feedback::where('status', 'resolved')->count(),
-                'avg_rating'=> round((float) Feedback::avg('rating'), 1),
+                'total'      => Feedback::count(),
+                'new'        => Feedback::where('status', 'new')->count(),
+                'in_review'  => Feedback::where('status', 'in_review')->count(),
+                'resolved'   => Feedback::where('status', 'resolved')->count(),
+                'avg_rating' => round((float) Feedback::avg('rating'), 1),
             ];
 
             return view('feedbacks.index', compact('feedbacks', 'stats'));
@@ -60,106 +66,87 @@ class FeedbackController extends Controller
         return view('feedbacks.index', compact('feedbacks'));
     }
 
-    public function store(Request $request)
+    public function store(StoreFeedbackRequest $request)
     {
-        $validated = $request->validateWithBag('feedback', [
-            'rating'     => ['required', 'integer', 'min:1', 'max:5'],
-            'category'   => ['required', 'in:bug,suggestion,ui_ux,praise'],
-            'subject'    => ['nullable', 'string', 'max:150'],
-            'message'    => ['required', 'string', 'min:5', 'max:3000'],
-            'page_url'   => ['nullable', 'string', 'max:500'],
-            'screenshot' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
-        ], [
-            'rating.required'   => 'Silakan pilih rating bintang terlebih dahulu.',
-            'message.required'  => 'Uraian masukan atau saran wajib diisi.',
-            'message.min'       => 'Uraian masukan minimal 5 karakter.',
-            'screenshot.image'  => 'Lampiran harus berupa gambar (JPG, PNG, atau WEBP).',
-            'screenshot.max'    => 'Ukuran gambar maksimal 3 MB.',
-        ]);
+        $validated = $request->validated();
 
         $screenshotPath = null;
         if ($request->hasFile('screenshot')) {
             $screenshotPath = Storage::disk('local')->putFile('feedback-screenshots', $request->file('screenshot'));
         }
 
-        Feedback::create([
-            'user_id'         => $request->user()->id,
-            'category'        => $validated['category'],
-            'rating'          => (int) $validated['rating'],
-            'subject'         => $validated['subject'] ?? null,
-            'message'         => $validated['message'],
-            'page_url'        => $validated['page_url'] ?? url()->previous(),
-            'device_info'     => $this->parseDeviceInfo((string) $request->userAgent()),
-            'screenshot_path' => $screenshotPath,
-            'status'          => 'new',
-        ]);
+        $fallbackUrl = url()->previous();
+        $pageUrl = isset($validated['page_url']) && trim($validated['page_url']) !== ''
+            ? trim($validated['page_url'])
+            : (in_array(strtolower((string) parse_url($fallbackUrl, PHP_URL_SCHEME)), ['http', 'https'], true) ? $fallbackUrl : null);
+
+        try {
+            Feedback::create([
+                'user_id'         => $request->user()->id,
+                'category'        => $validated['category'],
+                'rating'          => (int) $validated['rating'],
+                'subject'         => $validated['subject'] ?? null,
+                'message'         => $validated['message'],
+                'page_url'        => $pageUrl,
+                'device_info'     => $this->parseDeviceInfo((string) $request->userAgent()),
+                'screenshot_path' => $screenshotPath,
+                'status'          => 'new',
+            ]);
+        } catch (Throwable $e) {
+            if ($screenshotPath && Storage::disk('local')->exists($screenshotPath)) {
+                Storage::disk('local')->delete($screenshotPath);
+            }
+            throw $e;
+        }
 
         return back()->with('success', 'Terima kasih! Masukan dan penilaian Anda telah terkirim ke Admin Aplikasi.');
     }
 
-    public function update(Request $request, Feedback $feedback)
+    public function update(UpdateFeedbackRequest $request, Feedback $feedback)
     {
-        $user = $request->user();
+        $validated = $request->validated();
 
-        // Hanya pemilik feedback yang boleh mengedit, dan hanya selama status masih 'new' & belum dibalas
-        abort_unless(
-            (int) $feedback->user_id === (int) $user->id
-            && $feedback->status === 'new'
-            && is_null($feedback->replied_at),
-            403,
-            'Feedback yang sudah ditinjau atau ditanggapi tidak dapat diubah.'
-        );
-
-        $validated = $request->validateWithBag('feedbackEdit', [
-            'rating'            => ['required', 'integer', 'min:1', 'max:5'],
-            'category'          => ['required', 'in:bug,suggestion,ui_ux,praise'],
-            'subject'           => ['nullable', 'string', 'max:150'],
-            'message'           => ['required', 'string', 'min:5', 'max:3000'],
-            'screenshot'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
-            'remove_screenshot' => ['nullable', 'boolean'],
-        ], [
-            'rating.required'  => 'Silakan pilih rating bintang terlebih dahulu.',
-            'message.required' => 'Uraian masukan atau saran wajib diisi.',
-            'message.min'      => 'Uraian masukan minimal 5 karakter.',
-            'screenshot.image' => 'Lampiran harus berupa gambar (JPG, PNG, atau WEBP).',
-            'screenshot.max'   => 'Ukuran gambar maksimal 3 MB.',
-        ]);
-
-        $screenshotPath = $feedback->screenshot_path;
+        $oldScreenshot       = $feedback->screenshot_path;
+        $newScreenshot       = null;
+        $screenshotPath      = $oldScreenshot;
+        $shouldDeleteOldFile = false;
 
         if ($request->hasFile('screenshot')) {
-            if ($screenshotPath && Storage::disk('local')->exists($screenshotPath)) {
-                Storage::disk('local')->delete($screenshotPath);
-            }
-            $screenshotPath = Storage::disk('local')->putFile('feedback-screenshots', $request->file('screenshot'));
-        } elseif ($request->boolean('remove_screenshot')) {
-            if ($screenshotPath && Storage::disk('local')->exists($screenshotPath)) {
-                Storage::disk('local')->delete($screenshotPath);
-            }
-            $screenshotPath = null;
+            $newScreenshot       = Storage::disk('local')->putFile('feedback-screenshots', $request->file('screenshot'));
+            $screenshotPath      = $newScreenshot;
+            $shouldDeleteOldFile = (bool) $oldScreenshot;
+        } elseif ($request->boolean('remove_screenshot') && $oldScreenshot) {
+            $screenshotPath      = null;
+            $shouldDeleteOldFile = true;
         }
 
-        $feedback->update([
-            'category'        => $validated['category'],
-            'rating'          => (int) $validated['rating'],
-            'subject'         => $validated['subject'] ?? null,
-            'message'         => $validated['message'],
-            'screenshot_path' => $screenshotPath,
-        ]);
+        try {
+            $feedback->update([
+                'category'        => $validated['category'],
+                'rating'          => (int) $validated['rating'],
+                'subject'         => $validated['subject'] ?? null,
+                'message'         => $validated['message'],
+                'screenshot_path' => $screenshotPath,
+            ]);
+        } catch (Throwable $e) {
+            if ($newScreenshot && Storage::disk('local')->exists($newScreenshot)) {
+                Storage::disk('local')->delete($newScreenshot);
+            }
+            throw $e;
+        }
+
+        if ($shouldDeleteOldFile && $oldScreenshot && Storage::disk('local')->exists($oldScreenshot)) {
+            Storage::disk('local')->delete($oldScreenshot);
+        }
 
         return back()->with('success', 'Perubahan feedback berhasil disimpan.');
     }
 
-    public function reply(Request $request, Feedback $feedback)
+    public function reply(ReplyFeedbackRequest $request, Feedback $feedback)
     {
-        abort_unless($request->user()->isAdminApp(), 403);
+        $validated = $request->validated();
 
-        $validated = $request->validate([
-            'status'      => ['required', 'in:new,in_review,resolved,closed'],
-            'admin_reply' => ['nullable', 'string', 'max:3000'],
-        ]);
-
-        $replyText = trim((string) ($validated['admin_reply'] ?? ''));
+        $replyText            = trim((string) ($validated['admin_reply'] ?? ''));
         $hasNewOrChangedReply = $replyText !== '' && $replyText !== (string) $feedback->admin_reply;
 
         $updateData = [
@@ -196,22 +183,17 @@ class FeedbackController extends Controller
 
     public function destroy(Request $request, Feedback $feedback)
     {
-        $user = $request->user();
-        if ($user->role !== 'admin_app') {
-            abort_unless(
-                (int) $feedback->user_id === (int) $user->id
-                && $feedback->status === 'new'
-                && is_null($feedback->replied_at),
-                403,
-                'Feedback yang sudah ditinjau atau ditanggapi tidak dapat dihapus.'
-            );
-        }
+        $user      = $request->user();
+        $canDelete = $user->isAdminApp() || ((int) $feedback->user_id === (int) $user->id && $feedback->status === 'new');
+        abort_unless($canDelete, 403);
 
-        if ($feedback->screenshot_path && Storage::disk('local')->exists($feedback->screenshot_path)) {
-            Storage::disk('local')->delete($feedback->screenshot_path);
-        }
+        $screenshotPath = $feedback->screenshot_path;
 
         $feedback->delete();
+
+        if ($screenshotPath && Storage::disk('local')->exists($screenshotPath)) {
+            Storage::disk('local')->delete($screenshotPath);
+        }
 
         return back()->with('success', 'Feedback berhasil dihapus.');
     }

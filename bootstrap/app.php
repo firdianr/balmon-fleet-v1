@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\CheckRole;
+use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -12,10 +13,15 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    ->withMiddleware(function (Middleware $middleware) {
+    ->withMiddleware(function (Middleware $middleware): void {
+        // Aktifkan saat produksi berada di belakang reverse proxy (Nginx/Docker/Load Balancer).
+        // Isi dengan IP/CIDR proxy yang pasti agar X-Forwarded-For tidak dapat dipalsukan.
+        // $middleware->trustProxies(at: ['127.0.0.1']);
+
         $middleware->web(append: [
-            \App\Http\Middleware\EnsureUserIsActive::class,
+            EnsureUserIsActive::class,
         ]);
+
         $middleware->alias([
             'role' => CheckRole::class,
         ]);

@@ -22,11 +22,6 @@ beforeEach(function () {
     ]);
 });
 
-function fakeSignature(): string
-{
-    return 'data:image/png;base64,' . base64_encode('fake-png-signature-content');
-}
-
 function createVehicle(array $overrides = []): Vehicle
 {
     return Vehicle::create(array_merge([

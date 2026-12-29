@@ -13,21 +13,21 @@ return new class extends Migration
     {
         Schema::create('vehicle_logs', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('booking_id')->constrained('bookings')->cascadeOnDelete();
-            $table->foreignId('vehicle_id')->constrained('vehicles')->cascadeOnDelete();
-            
+            $table->foreignId('booking_id')->unique()->constrained('bookings')->restrictOnDelete();
+            $table->foreignId('vehicle_id')->constrained('vehicles')->restrictOnDelete();
+
             // Check-Out Data (Keberangkatan)
             $table->dateTime('checked_out_at');
-            $table->integer('start_km')->nullable();
+            $table->unsignedInteger('start_km')->nullable();
             $table->string('start_fuel_level', 20)->nullable(); // Sisa BBM saat Check-Out
             $table->string('start_photo')->nullable();
 
             // Check-In Data (Pengembalian)
             $table->dateTime('checked_in_at')->nullable();
-            $table->integer('end_km')->nullable();
+            $table->unsignedInteger('end_km')->nullable();
             $table->string('end_fuel_level', 20)->nullable(); // Sisa BBM saat Check-In
             $table->string('end_photo')->nullable();
-            $table->integer('distance_traveled')->nullable();
+            $table->unsignedInteger('distance_traveled')->nullable();
             $table->json('condition_notes')->nullable();
             $table->json('condition_photos')->nullable();
             $table->boolean('is_verified_by_admin')->default(false);

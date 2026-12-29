@@ -59,7 +59,7 @@
         </tr>
         @foreach($employeeStats['table'] as $i => $row)
             <tr>
-                <td>{{ $i + 1 }}</td><td>{{ $row['name'] }}</td><td>{{ $row['department'] ?? '-' }}</td><td>{{ $row['jabatan'] }}</td>
+                <td>{{ $i + 1 }}</td><td>{{ $row['name'] }}{{ !($row['is_active'] ?? true) ? ' (Nonaktif)' : '' }}</td><td>{{ $row['department'] ?? '-' }}</td><td>{{ $row['jabatan'] }}</td>
                 <td>{{ $row['as_requester'] }}</td><td>{{ $row['as_participant'] }}</td><td>{{ $row['total_activity'] }}</td>
                 <td>{{ $row['completed'] }}</td><td>{{ $row['canceled'] }}</td>
             </tr>

@@ -7,6 +7,7 @@ use App\Models\BookingDocument;
 use App\Models\BookingSignature;
 use App\Services\DocumentArchiveService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 
@@ -16,15 +17,18 @@ class PdfController extends Controller
     {
         $user = Auth::user();
 
-        if (!$user) {
+        if (! $user) {
             abort(401);
         }
 
-        if (in_array($user->role, ['admin_app', 'admin_lap', 'approver'])) {
+        if (in_array($user->role, ['admin_app', 'admin_lap', 'approver'], true)) {
             return;
         }
 
-        $participants = is_array($booking->participants) ? $booking->participants : [];
+        $participants = is_array($booking->participants)
+            ? $booking->participants
+            : (json_decode((string) $booking->participants, true) ?? []);
+
         $isParticipant = in_array($user->id, $participants, true)
             || in_array((string) $user->id, $participants, true);
 
@@ -32,14 +36,30 @@ class PdfController extends Controller
             || ($booking->driver_id && (int) $booking->driver_id === (int) $user->id)
             || $isParticipant;
 
-        if (!$isAuthorizedUser) {
+        if (! $isAuthorizedUser) {
             abort(403, 'Anda tidak memiliki hak akses terhadap dokumen atau berkas peminjaman ini.');
         }
     }
 
-    private function streamDocumentOrDraft(Booking $booking, string $documentType, string $downloadFilename, array $relations)
+    private function sanitizeFilename(string $filename): string
     {
-        $this->authorizeBookingAccess($booking);
+        $safe = preg_replace('/[^A-Za-z0-9._-]/', '_', basename($filename));
+
+        return $safe !== '' && $safe !== null ? $safe : 'dokumen.pdf';
+    }
+
+    private function streamDocumentOrDraft(
+        Booking $booking,
+        string $documentType,
+        string $downloadFilename,
+        array $relations,
+        bool $alreadyAuthorized = false
+    ) {
+        if (! $alreadyAuthorized) {
+            $this->authorizeBookingAccess($booking);
+        }
+
+        $safeFilename = $this->sanitizeFilename($downloadFilename);
 
         // 1. Cek apakah dokumen final sudah terenkripsi di private storage
         $archivedDoc = BookingDocument::where('booking_id', $booking->id)
@@ -50,9 +70,10 @@ class PdfController extends Controller
             $decryptedPdf = DocumentArchiveService::getVerifiedDecryptedPdf($archivedDoc);
 
             return response($decryptedPdf, 200, [
-                'Content-Type'        => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="' . $downloadFilename . '"',
-                'Cache-Control'       => 'no-store, no-cache, must-revalidate, private',
+                'Content-Type'           => 'application/pdf',
+                'Content-Disposition'    => 'inline; filename="' . $safeFilename . '"',
+                'Cache-Control'          => 'no-store, no-cache, must-revalidate, private',
+                'X-Content-Type-Options' => 'nosniff',
             ]);
         }
 
@@ -72,7 +93,12 @@ class PdfController extends Controller
         $pdf = Pdf::loadView($viewName, compact('booking', 'auditMeta'))
             ->setPaper('a4', 'portrait');
 
-        return $pdf->stream($downloadFilename);
+        return response($pdf->output(), 200, [
+            'Content-Type'           => 'application/pdf',
+            'Content-Disposition'    => 'inline; filename="' . $safeFilename . '"',
+            'Cache-Control'          => 'no-store, no-cache, must-revalidate, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function printFormulirPermohonan(Booking $booking)
@@ -89,7 +115,7 @@ class PdfController extends Controller
     {
         $this->authorizeBookingAccess($booking);
 
-        if (!in_array($booking->status, ['waiting', 'approved', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked', 'completed'])) {
+        if (! in_array($booking->status, ['waiting', 'approved', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked', 'completed'], true)) {
             abort(403, 'BAST Peminjaman belum dapat dicetak pada status saat ini.');
         }
 
@@ -97,7 +123,8 @@ class PdfController extends Controller
             $booking,
             'bast_peminjaman',
             'BAST_Peminjaman_' . $booking->letter_slug . '.pdf',
-            ['user', 'vehicle', 'driver', 'allocator', 'approver', 'signatures.user']
+            ['user', 'vehicle', 'driver', 'allocator', 'approver', 'signatures.user'],
+            true
         );
     }
 
@@ -105,7 +132,7 @@ class PdfController extends Controller
     {
         $this->authorizeBookingAccess($booking);
 
-        if (!in_array($booking->status, ['returned', 'checked', 'completed'])) {
+        if (! in_array($booking->status, ['returned', 'checked', 'completed'], true)) {
             abort(403, 'Formulir Pengembalian hanya dapat dicetak setelah kendaraan dikembalikan.');
         }
 
@@ -113,7 +140,8 @@ class PdfController extends Controller
             $booking,
             'formulir_pengembalian',
             'Formulir_Pengembalian_' . $booking->letter_slug . '.pdf',
-            ['user', 'vehicle', 'driver', 'log', 'signatures.user']
+            ['user', 'vehicle', 'driver', 'log', 'signatures.user'],
+            true
         );
     }
 
@@ -121,7 +149,7 @@ class PdfController extends Controller
     {
         $this->authorizeBookingAccess($booking);
 
-        if (!in_array($booking->status, ['returned', 'checked', 'completed'])) {
+        if (! in_array($booking->status, ['returned', 'checked', 'completed'], true)) {
             abort(403, 'BAST Pengembalian hanya dapat dicetak setelah kendaraan dikembalikan.');
         }
 
@@ -129,7 +157,8 @@ class PdfController extends Controller
             $booking,
             'bast_pengembalian',
             'BAST_Pengembalian_' . $booking->letter_slug . '.pdf',
-            ['user', 'vehicle', 'driver', 'log', 'returnChecker', 'returnApprover', 'signatures.user', 'endChecklist']
+            ['user', 'vehicle', 'driver', 'log', 'returnChecker', 'returnApprover', 'signatures.user', 'endChecklist'],
+            true
         );
     }
 
@@ -161,27 +190,40 @@ class PdfController extends Controller
             abort(403, 'Tanda tangan tidak sesuai dengan data peminjaman ini.');
         }
 
-        if (!$signature->signature_path || !Storage::disk('local')->exists($signature->signature_path)) {
+        $path = $signature->signature_path;
+        if (! $path || str_contains($path, '..') || ! Storage::disk('local')->exists($path)) {
             abort(404, 'Berkas tanda tangan tidak ditemukan.');
         }
 
-        return response(Storage::disk('local')->get($signature->signature_path), 200, [
-            'Content-Type'        => 'image/png',
-            'Content-Disposition' => 'inline; filename="' . basename($signature->signature_path) . '"',
-            'Cache-Control'       => 'no-store, no-cache, must-revalidate, private',
+        $safeFilename = $this->sanitizeFilename(basename($path));
+
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk('local');
+
+        return $disk->response($path, $safeFilename, [
+            'Content-Type'           => 'image/png',
+            'Content-Disposition'    => 'inline; filename="' . $safeFilename . '"',
+            'Cache-Control'          => 'no-store, no-cache, must-revalidate, private',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
     private function servePrivatePdf(?string $path, string $downloadFilename)
     {
-        if (!$path || !Storage::disk('local')->exists($path)) {
+        if (! $path || str_contains($path, '..') || ! Storage::disk('local')->exists($path)) {
             abort(404, 'Berkas surat tidak ditemukan di penyimpanan privat.');
         }
 
-        return response(Storage::disk('local')->get($path), 200, [
-            'Content-Type'        => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="' . $downloadFilename . '"',
-            'Cache-Control'       => 'no-store, no-cache, must-revalidate, private',
+        $safeFilename = $this->sanitizeFilename($downloadFilename);
+
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk('local');
+
+        return $disk->response($path, $safeFilename, [
+            'Content-Type'           => 'application/pdf',
+            'Content-Disposition'    => 'inline; filename="' . $safeFilename . '"',
+            'Cache-Control'          => 'no-store, no-cache, must-revalidate, private',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 }

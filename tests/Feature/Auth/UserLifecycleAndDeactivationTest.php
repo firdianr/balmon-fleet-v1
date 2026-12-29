@@ -117,8 +117,8 @@ it('mengunggah, mengganti, dan menghapus foto profil pengguna di private storage
 it('mengirim notifikasi WhatsApp hanya pada perubahan atribut penting milik user lain', function () {
     Http::fake(['*' => Http::response(['status' => 'ok'], 200)]);
 
-    $admin  = User::factory()->create(['role' => 'admin_app', 'phone' => '081200000001', 'is_active' => true]);
-    $target = User::factory()->create(['role' => 'pegawai', 'phone' => '081211112222', 'is_active' => true]);
+    $admin  = User::factory()->create(['role' => 'admin_app', 'phone' => '6281200000001', 'is_active' => true]);
+    $target = User::factory()->create(['role' => 'pegawai', 'phone' => '6281211112222', 'is_active' => true]);
 
     // 1. Perubahan nama saja -> tidak memicu WA
     $this->actingAs($admin)
@@ -148,7 +148,7 @@ it('mengirim notifikasi WhatsApp hanya pada perubahan atribut penting milik user
 
     Http::assertNothingSent();
 
-    // 3. Reset password user lain -> memicu 1 request WA
+    // 3. Reset password user lain -> memicu 1 request WA (total: 1)
     $this->actingAs($admin)
         ->put(route('admin_app.users.update', $target), [
             'name'      => $target->name,
@@ -163,8 +163,7 @@ it('mengirim notifikasi WhatsApp hanya pada perubahan atribut penting milik user
     expect(Hash::check('BaruPass123!', $target->fresh()->password))->toBeTrue();
     Http::assertSentCount(1);
 
-    // 4. Mengganti nomor WA lama -> memicu 2 request WA (nomor baru + peringatan nomor lama)
-    Http::fake(['*' => Http::response(['status' => 'ok'], 200)]);
+    // 4. Mengganti nomor WA lama -> memicu 2 request WA baru (total kumulatif: 3)
     $this->actingAs($admin)
         ->put(route('admin_app.users.update', $target), [
             'name'      => $target->name,
@@ -175,5 +174,5 @@ it('mengirim notifikasi WhatsApp hanya pada perubahan atribut penting milik user
         ])
         ->assertRedirect(route('admin_app.users.index'));
 
-    Http::assertSentCount(2);
+    Http::assertSentCount(3);
 });

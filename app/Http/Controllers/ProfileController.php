@@ -11,12 +11,10 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Throwable;
 
 class ProfileController extends Controller
 {
-    /**
-     * Display the user's profile form.
-     */
     public function edit(Request $request): View
     {
         return view('profile.edit', [
@@ -25,25 +23,36 @@ class ProfileController extends Controller
     }
 
     /**
-     * Update the user's profile information.
+     * Menampilkan foto profil private milik pengguna (khusus user terautentikasi).
      */
+    public function showPhoto(User $user)
+    {
+        if (!$user->profile_photo || !Storage::disk('local')->exists($user->profile_photo)) {
+            abort(404);
+        }
+
+        return response()->file(Storage::disk('local')->path($user->profile_photo), [
+            'Cache-Control'          => 'private, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
         $allowedData = Arr::only($request->validated(), ['name', 'email', 'phone']);
         $user = $request->user();
 
-        // Hapus foto lama jika user memilih "Hapus Foto"
-        if ($request->boolean('remove_photo') && $user->profile_photo) {
-            Storage::disk('local')->delete($user->profile_photo);
-            $allowedData['profile_photo'] = null;
-        }
+        $oldPhoto = $user->profile_photo;
+        $newPhoto = null;
+        $shouldDeleteOld = false;
 
-        // Simpan foto profil baru ke disk 'local' (storage/app/private/profile-photos)
         if ($request->hasFile('profile_photo')) {
-            if ($user->profile_photo) {
-                Storage::disk('local')->delete($user->profile_photo);
-            }
-            $allowedData['profile_photo'] = $request->file('profile_photo')->store('profile-photos', 'local');
+            $newPhoto = $request->file('profile_photo')->store('profile-photos', 'local');
+            $allowedData['profile_photo'] = $newPhoto;
+            $shouldDeleteOld = (bool) $oldPhoto;
+        } elseif ($request->boolean('remove_photo') && $oldPhoto) {
+            $allowedData['profile_photo'] = null;
+            $shouldDeleteOld = true;
         }
 
         $user->fill($allowedData);
@@ -52,44 +61,37 @@ class ProfileController extends Controller
             $user->email_verified_at = null;
         }
 
-        $user->save();
+        try {
+            $user->save();
+        } catch (Throwable $e) {
+            if ($newPhoto && Storage::disk('local')->exists($newPhoto)) {
+                Storage::disk('local')->delete($newPhoto);
+            }
+            throw $e;
+        }
+
+        if ($shouldDeleteOld && $oldPhoto && Storage::disk('local')->exists($oldPhoto)) {
+            Storage::disk('local')->delete($oldPhoto);
+        }
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }
 
-    /**
-     * Delete the user's account.
-     */
-    public function destroy(Request $request): RedirectResponse
-    {
-        $request->validateWithBag('userDeletion', [
-            'password' => ['required', 'current_password'],
-        ]);
+    // public function destroy(Request $request): RedirectResponse
+    // {
+    //     $request->validateWithBag('userDeletion', [
+    //         'password' => ['required', 'current_password'],
+    //     ]);
 
-        $user = $request->user();
+    //     $user = $request->user();
 
-        Auth::logout();
+    //     Auth::logout();
 
-        if ($user->profile_photo && Storage::disk('local')->exists($user->profile_photo)) {
-            Storage::disk('local')->delete($user->profile_photo);
-        }
+    //     $user->delete();
 
-        $user->delete();
+    //     $request->session()->invalidate();
+    //     $request->session()->regenerateToken();
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return Redirect::to('/');
-    }
-
-    public function showPhoto(User $user)
-    {
-        if (! $user->profile_photo || ! Storage::disk('local')->exists($user->profile_photo)) {
-            abort(404);
-        }
-
-        return response()->file(Storage::disk('local')->path($user->profile_photo), [
-            'Cache-Control' => 'private, no-cache, must-revalidate',
-        ]);
-    }
+    //     return Redirect::to('/');
+    // }
 }

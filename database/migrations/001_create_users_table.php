@@ -19,7 +19,7 @@ return new class extends Migration
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
-            $table->enum('role', ['admin_app', 'admin_lap', 'pegawai', 'driver', 'approver'])->default('pegawai');
+            $table->string('role', 20)->default('pegawai')->comment('admin_app, admin_lap, pegawai, driver, approver');
             $table->boolean('is_active')->default(true);
             $table->string('phone', 20)->nullable();
             $table->string('pangkat', 100)->nullable();
@@ -28,6 +28,8 @@ return new class extends Migration
             $table->string('profile_photo')->nullable();
             $table->rememberToken();
             $table->timestamps();
+
+            $table->index(['role', 'is_active'], 'idx_users_role_active');
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
@@ -51,8 +53,8 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('users');
-        Schema::dropIfExists('password_reset_tokens');
         Schema::dropIfExists('sessions');
+        Schema::dropIfExists('password_reset_tokens');
+        Schema::dropIfExists('users');
     }
 };

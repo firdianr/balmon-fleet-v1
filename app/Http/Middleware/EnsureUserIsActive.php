@@ -12,12 +12,23 @@ class EnsureUserIsActive
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->user() && ! $request->user()->is_active) {
-            Auth::logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+            Auth::guard('web')->logout();
+
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            $message = 'Sesi diakhiri karena akun Anda telah dinonaktifkan oleh Administrator.';
+
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json([
+                    'message' => $message,
+                ], 401);
+            }
 
             return redirect()->route('login')->withErrors([
-                'login' => 'Sesi diakhiri karena akun Anda telah dinonaktifkan oleh Administrator.',
+                'login' => $message,
             ]);
         }
 

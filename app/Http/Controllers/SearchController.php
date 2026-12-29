@@ -9,55 +9,97 @@ use App\Models\Vehicle;
 use App\Models\VehicleLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 
 class SearchController extends Controller
 {
     public function bookings(Request $request)
     {
-        $q = $request->get('q', '');
-        $sort = $request->get('sort', 'upcoming'); // Default: Jadwal Terdekat
+        $validator = Validator::make($request->query(), [
+            'q'    => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', 'in:upcoming,created_latest,start_desc'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Parameter pencarian tidak valid.',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        /** @var User $user */
+        $user = Auth::user();
+        $q = trim((string) ($validator->validated()['q'] ?? ''));
+        $sort = (string) ($validator->validated()['sort'] ?? 'upcoming');
+        $like = $this->escapeLike($q);
 
         $query = Booking::with(['user', 'vehicle', 'log'])
-            ->where(function ($query) use ($q) {
-                $query->where('letter_number', 'LIKE', "%{$q}%")
-                    ->orWhere('destination', 'LIKE', "%{$q}%")
-                    ->orWhere('purpose', 'LIKE', "%{$q}%")
-                    ->orWhereHas('user', function ($u) use ($q) {
-                        $u->where('name', 'LIKE', "%{$q}%")
-                            ->orWhere('nip', 'LIKE', "%{$q}%");
-                    })
-                    ->orWhereHas('vehicle', function ($v) use ($q) {
-                        $v->where('brand', 'LIKE', "%{$q}%")
-                            ->orWhere('model', 'LIKE', "%{$q}%")
-                            ->orWhere('plate_number', 'LIKE', "%{$q}%");
-                    });
+            ->when(!in_array($user->role, ['admin_app', 'admin_lap', 'approver'], true), function ($builder) use ($user) {
+                $builder->where(function ($sub) use ($user) {
+                    $sub->where('user_id', $user->id)
+                        ->orWhere('driver_id', $user->id)
+                        ->orWhereJsonContains('participants', (string) $user->id)
+                        ->orWhereJsonContains('participants', (int) $user->id);
+                });
+            })
+            ->when($q !== '', function ($builder) use ($like) {
+                $builder->where(function ($sub) use ($like) {
+                    $sub->where('letter_number', 'LIKE', "%{$like}%")
+                        ->orWhere('destination', 'LIKE', "%{$like}%")
+                        ->orWhere('purpose', 'LIKE', "%{$like}%")
+                        ->orWhereHas('user', function ($u) use ($like) {
+                            $u->where('name', 'LIKE', "%{$like}%")
+                              ->orWhere('nip', 'LIKE', "%{$like}%");
+                        })
+                        ->orWhereHas('vehicle', function ($v) use ($like) {
+                            $v->where('brand', 'LIKE', "%{$like}%")
+                              ->orWhere('model', 'LIKE', "%{$like}%")
+                              ->orWhere('plate_number', 'LIKE', "%{$like}%");
+                        });
+                });
             });
 
-        // Logika Sort
         switch ($sort) {
             case 'created_latest':
-                $query->latest(); // Terbaru dibuat
+                $query->latest();
                 break;
             case 'start_desc':
-                $query->orderBy('start_date', 'desc'); // Tanggal jalan terjauh
+                $query->orderBy('start_date', 'desc');
                 break;
             case 'upcoming':
             default:
-                $query->orderBy('start_date', 'asc'); // Tanggal jalan terdekat
+                $query->orderBy('start_date', 'asc');
                 break;
         }
 
         $bookings = $query->paginate(10);
 
-        // Format tanggal dan sertakan KM Terakhir Mobil untuk Modal Check-Out
-        $bookings->getCollection()->transform(function ($booking) {
-            $booking->formatted_start_date = $booking->start_date ? $booking->start_date->format('d M Y H:i') : '-';
-            $booking->formatted_end_date = $booking->end_date ? $booking->end_date->format('d M Y H:i') : '-';
+        // Ambil KM terakhir untuk semua kendaraan pada halaman ini tanpa N+1 query
+        $vehicleIds = $bookings->getCollection()
+            ->pluck('vehicle_id')
+            ->filter()
+            ->unique()
+            ->values();
 
-            // Ambil KM terakhir kendaraan jika kendaraan tersedia
+        $lastKms = [];
+        if ($vehicleIds->isNotEmpty()) {
+            $latestLogIds = VehicleLog::whereIn('vehicle_id', $vehicleIds)
+                ->selectRaw('MAX(id) as id')
+                ->groupBy('vehicle_id')
+                ->pluck('id');
+
+            $lastKms = VehicleLog::whereIn('id', $latestLogIds)
+                ->get(['vehicle_id', 'start_km', 'end_km'])
+                ->mapWithKeys(fn ($log) => [$log->vehicle_id => $log->end_km ?? $log->start_km ?? 0])
+                ->toArray();
+        }
+
+        $bookings->getCollection()->transform(function ($booking) use ($lastKms) {
+            $booking->formatted_start_date = $booking->start_date ? $booking->start_date->format('d M Y H:i') : '-';
+            $booking->formatted_end_date   = $booking->end_date ? $booking->end_date->format('d M Y H:i') : '-';
+
             if ($booking->vehicle) {
-                $lastLog = VehicleLog::where('vehicle_id', $booking->vehicle_id)->latest()->first();
-                $booking->vehicle->last_km = $lastLog ? ($lastLog->end_km ?? $lastLog->start_km) : 0;
+                $booking->vehicle->last_km = $lastKms[$booking->vehicle_id] ?? 0;
             }
 
             return $booking;
@@ -66,37 +108,48 @@ class SearchController extends Controller
         return response()->json($bookings);
     }
 
-    // Search Draft Bookings (Layer 1)
     public function draftBookings(Request $request)
     {
+        $validator = Validator::make($request->query(), [
+            'q'      => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:all,draft,approved,converted,rejected'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Parameter pencarian tidak valid.',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
         /** @var User $user */
         $user = Auth::user();
-
-        $q = trim((string) $request->get('q', ''));
-        $status = (string) $request->get('status', 'all');
+        $q = trim((string) ($validator->validated()['q'] ?? ''));
+        $status = (string) ($validator->validated()['status'] ?? 'all');
+        $like = $this->escapeLike($q);
 
         $baseQuery = DraftBooking::query()
-            ->when(!in_array($user->role, ['admin_app', 'admin_lap', 'approver']), function ($query) use ($user) {
-                $query->where(function ($sub) use ($user) {
+            ->when(!in_array($user->role, ['admin_app', 'admin_lap', 'approver'], true), function ($builder) use ($user) {
+                $builder->where(function ($sub) use ($user) {
                     $sub->where('user_id', $user->id)
                         ->orWhere('driver_id', $user->id);
                 });
             })
-            ->when($q !== '', function ($query) use ($q) {
-                $query->where(function ($sub) use ($q) {
-                    $sub->where('drivetrain', 'LIKE', "%{$q}%")
-                        ->orWhere('admin_note', 'LIKE', "%{$q}%")
-                        ->orWhereHas('user', function ($u) use ($q) {
-                            $u->where('name', 'LIKE', "%{$q}%")
-                              ->orWhere('nip', 'LIKE', "%{$q}%");
+            ->when($q !== '', function ($builder) use ($like) {
+                $builder->where(function ($sub) use ($like) {
+                    $sub->where('drivetrain', 'LIKE', "%{$like}%")
+                        ->orWhere('admin_note', 'LIKE', "%{$like}%")
+                        ->orWhereHas('user', function ($u) use ($like) {
+                            $u->where('name', 'LIKE', "%{$like}%")
+                              ->orWhere('nip', 'LIKE', "%{$like}%");
                         })
-                        ->orWhereHas('driver', function ($d) use ($q) {
-                            $d->where('name', 'LIKE', "%{$q}%");
+                        ->orWhereHas('driver', function ($d) use ($like) {
+                            $d->where('name', 'LIKE', "%{$like}%");
                         })
-                        ->orWhereHas('vehicle', function ($v) use ($q) {
-                            $v->where('brand', 'LIKE', "%{$q}%")
-                              ->orWhere('model', 'LIKE', "%{$q}%")
-                              ->orWhere('plate_number', 'LIKE', "%{$q}%");
+                        ->orWhereHas('vehicle', function ($v) use ($like) {
+                            $v->where('brand', 'LIKE', "%{$like}%")
+                              ->orWhere('model', 'LIKE', "%{$like}%")
+                              ->orWhere('plate_number', 'LIKE', "%{$like}%");
                         });
                 });
             });
@@ -111,8 +164,8 @@ class SearchController extends Controller
 
         $drafts = (clone $baseQuery)
             ->with(['user', 'vehicle', 'driver', 'reviewer', 'booking'])
-            ->when(in_array($status, ['draft', 'approved', 'converted', 'rejected']), function ($query) use ($status) {
-                $query->where('status', $status);
+            ->when(in_array($status, ['draft', 'approved', 'converted', 'rejected'], true), function ($builder) use ($status) {
+                $builder->where('status', $status);
             })
             ->latest()
             ->paginate(10);
@@ -123,17 +176,31 @@ class SearchController extends Controller
         return response()->json($response);
     }
 
-    // Search Vehicles
     public function vehicles(Request $request)
     {
-        $q = trim((string) $request->get('q', ''));
+        $validator = Validator::make($request->query(), [
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
 
-        $vehicles = Vehicle::where(function ($query) use ($q) {
-                $query->where('brand', 'LIKE', "%{$q}%")
-                    ->orWhere('model', 'LIKE', "%{$q}%")
-                    ->orWhere('plate_number', 'LIKE', "%{$q}%")
-                    ->orWhere('fuel_type', 'LIKE', "%{$q}%")
-                    ->orWhere('status', 'LIKE', "%{$q}%");
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Parameter pencarian tidak valid.',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $q = trim((string) ($validator->validated()['q'] ?? ''));
+        $like = $this->escapeLike($q);
+
+        $vehicles = Vehicle::query()
+            ->when($q !== '', function ($builder) use ($like) {
+                $builder->where(function ($sub) use ($like) {
+                    $sub->where('brand', 'LIKE', "%{$like}%")
+                        ->orWhere('model', 'LIKE', "%{$like}%")
+                        ->orWhere('plate_number', 'LIKE', "%{$like}%")
+                        ->orWhere('fuel_type', 'LIKE', "%{$like}%")
+                        ->orWhere('status', 'LIKE', "%{$like}%");
+                });
             })
             ->latest()
             ->paginate(10);
@@ -141,49 +208,53 @@ class SearchController extends Controller
         return response()->json($vehicles);
     }
 
-    // Search Users
     public function users(Request $request)
     {
-        $q = trim((string) $request->get('q', ''));
-        $role = (string) $request->get('role', 'all');
-        $sort = (string) $request->get('sort', 'name_asc'); // Default A-Z
+        /** @var User $user */
+        $user = Auth::user();
+        abort_unless($user->isAdminApp(), 403, 'Akses ditolak.');
 
-        $allowedRoles = ['admin_app', 'admin_lap', 'approver', 'driver', 'pegawai'];
+        $validator = Validator::make($request->query(), [
+            'q'    => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', 'in:name_asc,name_desc,nip_asc,latest,oldest'],
+        ]);
 
-        // Query dasar dengan filter kata kunci (dipakai juga untuk menghitung jumlah per tab role)
-        $baseQuery = User::query()
-            ->when($q !== '', function ($query) use ($q) {
-                $query->where(function ($sub) use ($q) {
-                    $sub->where('name', 'LIKE', "%{$q}%")
-                        ->orWhere('nip', 'LIKE', "%{$q}%")
-                        ->orWhere('email', 'LIKE', "%{$q}%")
-                        ->orWhere('role', 'LIKE', "%{$q}%")
-                        ->orWhere('pangkat', 'LIKE', "%{$q}%")
-                        ->orWhere('jabatan', 'LIKE', "%{$q}%")
-                        ->orWhere('department', 'LIKE', "%{$q}%");
-                });
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Parameter pencarian tidak valid.',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $q = trim((string) ($validator->validated()['q'] ?? ''));
+        $sort = (string) ($validator->validated()['sort'] ?? 'name_asc');
+        $like = $this->escapeLike($q);
+
+        $query = User::select([
+            'id',
+            'name',
+            'slug',
+            'nip',
+            'email',
+            'role',
+            'is_active',
+            'phone',
+            'pangkat',
+            'jabatan',
+            'department',
+            'profile_photo',
+            'created_at',
+            'updated_at',
+        ])->when($q !== '', function ($builder) use ($like) {
+            $builder->where(function ($sub) use ($like) {
+                $sub->where('name', 'LIKE', "%{$like}%")
+                    ->orWhere('nip', 'LIKE', "%{$like}%")
+                    ->orWhere('email', 'LIKE', "%{$like}%")
+                    ->orWhere('role', 'LIKE', "%{$like}%")
+                    ->orWhere('department', 'LIKE', "%{$like}%");
             });
+        });
 
-        $countsByRole = (clone $baseQuery)
-            ->selectRaw('role, COUNT(*) as total')
-            ->groupBy('role')
-            ->pluck('total', 'role');
-
-        $roleCounts = [
-            'all'       => (int) $countsByRole->sum(),
-            'admin_app' => (int) ($countsByRole['admin_app'] ?? 0),
-            'admin_lap' => (int) ($countsByRole['admin_lap'] ?? 0),
-            'approver'  => (int) ($countsByRole['approver'] ?? 0),
-            'driver'    => (int) ($countsByRole['driver'] ?? 0),
-            'pegawai'   => (int) ($countsByRole['pegawai'] ?? 0),
-        ];
-
-        $query = (clone $baseQuery)
-            ->when(in_array($role, $allowedRoles, true), function ($query) use ($role) {
-                $query->where('role', $role);
-            });
-
-        // Menerapkan logika pengurutan
         switch ($sort) {
             case 'name_desc':
                 $query->orderBy('name', 'desc');
@@ -203,17 +274,11 @@ class SearchController extends Controller
                 break;
         }
 
-        $users = $query->paginate(10);
+        return response()->json($query->paginate(10));
+    }
 
-        // Sertakan accessor profile_photo_url agar tampilan hasil filter konsisten dengan SSR
-        $users->getCollection()->transform(function ($user) {
-            $user->append('profile_photo_url');
-            return $user;
-        });
-
-        $response = $users->toArray();
-        $response['role_counts'] = $roleCounts;
-
-        return response()->json($response);
+    private function escapeLike(string $value): string
+    {
+        return addcslashes($value, '%_\\');
     }
 }

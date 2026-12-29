@@ -11,10 +11,12 @@ return new class extends Migration
         Schema::create('master_checklists', function (Blueprint $table) {
             $table->id();
             $table->string('name'); // Contoh: STNK, AC, Ban Serep
-            $table->enum('category', ['condition', 'completeness'])->comment('condition = Kondisi Fisik, completeness = Kelengkapan Dinas');
+            $table->string('category', 30)->comment('condition = Kondisi Fisik, completeness = Kelengkapan Dinas');
             $table->boolean('is_active')->default(true)->comment('Status aktif item checklist');
-            $table->integer('sort_order')->default(0)->comment('Urutan tampilan di form');
+            $table->unsignedInteger('sort_order')->default(0)->comment('Urutan tampilan di form');
             $table->timestamps();
+
+            $table->index(['is_active', 'sort_order'], 'idx_master_checklists_active_order');
         });
     }
 

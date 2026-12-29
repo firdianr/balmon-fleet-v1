@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class DriverAttendance extends Model
 {
@@ -23,23 +26,33 @@ class DriverAttendance extends Model
         'rejection_note',
     ];
 
-    protected $casts = [
-        'start_date' => 'datetime',
-        'end_date'   => 'datetime',
-        'action_at'  => 'datetime',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'start_date' => 'datetime',
+            'end_date'   => 'datetime',
+            'action_at'  => 'datetime',
+        ];
+    }
 
-    public function driver()
+    protected function serializeDate(DateTimeInterface $date): string
+    {
+        return Carbon::instance($date)
+            ->setTimezone(config('app.timezone'))
+            ->toIso8601String();
+    }
+
+    public function driver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
     }
 
-    public function creator()
+    public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    public function actionBy()
+    public function actionBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'action_by');
     }

@@ -10,12 +10,11 @@ return new class extends Migration
     {
         Schema::create('driver_attendances', function (Blueprint $table) {
             $table->id();
-            $table->index(['process_status', 'end_date']);
-            $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
-            $table->enum('status', ['cuti', 'sakit', 'izin', 'service', 'non_active'])->default('cuti');
-            
+            $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
+            $table->string('status', 20)->default('cuti')->comment('cuti, sakit, izin, service, non_active');
+
             // Kolom Alur Persetujuan (Approval Workflow)
-            $table->enum('process_status', ['pending', 'approved', 'rejected'])->default('pending');
+            $table->string('process_status', 20)->default('pending')->comment('pending, approved, rejected');
             $table->string('attachment_file')->nullable(); // File Bukti Cuti / Surat Dokter (PDF/JPG)
             
             $table->datetime('start_date');
@@ -23,12 +22,15 @@ return new class extends Migration
             $table->text('notes')->nullable();
             
             // Log Pembuat & Pengesah
-            $table->foreignId('created_by')->nullable()->constrained('users')->onDelete('set null');
-            $table->foreignId('action_by')->nullable()->constrained('users')->onDelete('set null');
+            $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignId('action_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('action_at')->nullable();
             $table->text('rejection_note')->nullable();
-            
+
             $table->timestamps();
+
+            $table->index(['process_status', 'end_date'], 'idx_driver_attendances_active');
+            $table->index(['user_id', 'process_status', 'start_date', 'end_date'], 'idx_driver_attendances_lookup');
         });
     }
 

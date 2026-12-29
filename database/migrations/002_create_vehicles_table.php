@@ -14,18 +14,20 @@ return new class extends Migration
         Schema::create('vehicles', function (Blueprint $table) {
             $table->id();
             $table->string('plate_number', 20)->unique();
-            $table->string('slug', 50)->unique();
+            $table->string('slug', 150)->unique();
             $table->string('brand', 100);
             $table->string('model', 100);
             $table->string('code', 100);
-            $table->enum('type', ['operational', 'monitoring'])->default('operational');
-            $table->enum('drivetrain', ['2wd', '4wd'])->default('2wd');
-            $table->integer('capacity');
+            $table->string('type', 20)->default('operational')->comment('operational, monitoring');
+            $table->string('drivetrain', 10)->default('2wd')->comment('2wd, 4wd');
+            $table->unsignedInteger('capacity');
             $table->string('fuel_type', 50);
-            $table->enum('status', ['available', 'borrowed', 'maintenance'])->default('available');
+            $table->string('status', 20)->default('available')->comment('available, borrowed, maintenance');
             $table->string('photo')->nullable();
             $table->text('notes')->nullable();
             $table->timestamps();
+
+            $table->index(['status', 'type'], 'idx_vehicles_status_type');
         });
     }
 

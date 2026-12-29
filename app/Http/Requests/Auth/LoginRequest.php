@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Auth;
 
 use Illuminate\Auth\Events\Lockout;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -28,8 +29,8 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'login' => ['required', 'string'],
-            'password' => ['required', 'string'],
+            'login' => ['required', 'string', 'max:255'],
+            'password' => ['required', 'string', 'max:255'],
         ];
     }
 
@@ -42,7 +43,9 @@ class LoginRequest extends FormRequest
     {
         return [
             'login.required' => 'Email atau NIP wajib diisi.',
+            'login.max' => 'Email atau NIP terlalu panjang.',
             'password.required' => 'Password wajib diisi.',
+            'password.max' => 'Password terlalu panjang.',
         ];
     }
 
@@ -56,9 +59,25 @@ class LoginRequest extends FormRequest
         $this->ensureIsNotRateLimited();
 
         $loginInput = trim((string) $this->input('login'));
-        $fieldType = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'nip';
 
-        if (! Auth::attempt([$fieldType => $loginInput, 'password' => $this->input('password')], $this->boolean('remember'))) {
+        if ($loginInput === '') {
+            throw ValidationException::withMessages([
+                'login' => 'Email atau NIP wajib diisi.',
+            ]);
+        }
+
+        $fieldType = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'nip';
+        $credentials = [
+            $fieldType => $loginInput,
+            'password' => (string) $this->input('password'),
+        ];
+
+        /** @var SessionGuard $guard */
+        $guard = Auth::guard('web');
+        $provider = $guard->getProvider();
+        $user = $provider->retrieveByCredentials($credentials);
+
+        if (! $user || ! $provider->validateCredentials($user, $credentials)) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
@@ -66,15 +85,18 @@ class LoginRequest extends FormRequest
             ]);
         }
 
-        // Tolak login jika akun dinonaktifkan oleh Administrator
-        if (! Auth::user()->is_active) {
-            Auth::logout();
+        // Tolak login sebelum sesi/remember cookie sempat dibuat jika akun nonaktif
+        if (! $user->is_active) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
                 'login' => 'Akun Anda sedang dinonaktifkan. Silakan hubungi Administrator.',
             ]);
         }
+
+        $provider->rehashPasswordIfRequired($user, $credentials);
+
+        $guard->login($user, $this->boolean('remember'));
 
         RateLimiter::clear($this->throttleKey());
     }
@@ -107,6 +129,8 @@ class LoginRequest extends FormRequest
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('login')).'|'.$this->ip());
+        $normalizedLogin = Str::lower(trim((string) $this->input('login')));
+
+        return Str::transliterate($normalizedLogin.'|'.$this->ip());
     }
 }

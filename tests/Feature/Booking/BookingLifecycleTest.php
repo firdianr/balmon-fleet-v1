@@ -41,7 +41,7 @@ it('TC-F06 s.d. TC-F09 & TC-NF02: menjalankan siklus penuh dari pending hingga c
         'status'       => 'available',
     ]);
 
-    $sig = 'data:image/png;base64,' . base64_encode('signature-png-data');
+    $sig = fakeSignature();
 
     // Struktur JSON checklist sesuai format asli aplikasi (name, category, is_checked)
     $checklistItems = json_encode([

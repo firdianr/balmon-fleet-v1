@@ -6,28 +6,48 @@ use App\Jobs\SendWhatsAppJob;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class WhatsAppService
 {
-    /**
-     * Siapkan HTTP Client dengan header X-Api-Key
-     */
-    private static function client(int $timeout = 10): PendingRequest
+    private static function timeout(): int
     {
+        return max(1, (int) (config('services.wa_gateway.timeout') ?: 10));
+    }
+
+    private static function session(): string
+    {
+        return (string) (config('services.wa_gateway.session') ?: 'default');
+    }
+
+    private static function baseUrl(): string
+    {
+        $host = rtrim((string) config('services.wa_gateway.host', 'http://localhost'), '/');
+        $port = trim((string) config('services.wa_gateway.port', '3000'));
+
+        if ($port !== '' && !preg_match('/:\d+$/', $host)) {
+            return "{$host}:{$port}";
+        }
+
+        return $host;
+    }
+
+    private static function client(?int $timeout = null): PendingRequest
+    {
+        $resolvedTimeout = $timeout ?? self::timeout();
         $apiKey = config('services.wa_gateway.api_key');
-        $client = Http::timeout($timeout);
+
+        $client = Http::connectTimeout(min(5, $resolvedTimeout))
+            ->timeout($resolvedTimeout);
 
         return $apiKey ? $client->withHeaders(['X-Api-Key' => $apiKey]) : $client;
     }
 
-    /**
-     * Format nomor telepon lokal (08xxx / +628xxx) menjadi chatId standar WAHA (628xxx@c.us)
-     */
     private static function formatChatId(string $phone): ?string
     {
         $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
 
-        if (empty($cleanPhone)) {
+        if (empty($cleanPhone) || strlen($cleanPhone) < 8) {
             return null;
         }
 
@@ -38,9 +58,6 @@ class WhatsAppService
         return "{$cleanPhone}@c.us";
     }
 
-    /**
-     * Masukkan pesan WhatsApp ke antrean background Laravel (Tahan offline / auto-retry)
-     */
     public static function sendMessage(string|array $phone, string $message): bool
     {
         if (empty($phone)) {
@@ -48,40 +65,45 @@ class WhatsAppService
         }
 
         $phones = is_array($phone) ? $phone : [$phone];
+        $uniquePhones = [];
 
-        foreach ($phones as $index => $targetPhone) {
+        foreach ($phones as $targetPhone) {
             if (!is_string($targetPhone) && !is_numeric($targetPhone)) {
                 continue;
             }
 
-            SendWhatsAppJob::dispatch((string) $targetPhone, $message)
-                ->delay(now()->addSeconds($index * 2));
+            $trimmed = trim((string) $targetPhone);
+            if ($trimmed !== '') {
+                $uniquePhones[$trimmed] = true;
+            }
         }
 
-        return true;
+        $dispatched = 0;
+        foreach (array_keys($uniquePhones) as $targetPhone) {
+            SendWhatsAppJob::dispatch($targetPhone, $message)
+                ->delay(now()->addSeconds($dispatched * 2));
+            $dispatched++;
+        }
+
+        return $dispatched > 0;
     }
 
-    /**
-     * Kirim pesan massal ke banyak nomor sekaligus
-     */
     public static function sendBulkMessage(array $phones, string $message): void
     {
         self::sendMessage($phones, $message);
     }
 
-    /**
-     * Cek kesehatan sesi WAHA dan pulihkan otomatis jika statusnya FAILED / STOPPED
-     */
     public static function ensureSessionWorking(): bool
     {
-        $host    = rtrim(config('services.wa_gateway.host', 'http://localhost'), '/');
-        $port    = config('services.wa_gateway.port', '3000');
-        $session = config('services.wa_gateway.session', 'balmon-fleet');
+        $baseUrl = self::baseUrl();
+        $session = self::session();
 
         try {
-            $statusRes = self::client(5)->get("{$host}:{$port}/api/sessions/{$session}");
+            $statusRes = self::client(min(5, self::timeout()))
+                ->get("{$baseUrl}/api/sessions/{$session}");
 
             if (!$statusRes->successful()) {
+                Log::warning("WAHA cek sesi '{$session}' gagal (HTTP {$statusRes->status()}).");
                 return false;
             }
 
@@ -91,51 +113,70 @@ class WhatsAppService
                 return true;
             }
 
-            if (in_array($status, ['FAILED', 'STOPPED'])) {
+            if (in_array($status, ['FAILED', 'STOPPED'], true)) {
                 Log::info("WAHA sesi '{$session}' berstatus {$status}. Memicu auto-restart...");
-                self::client(10)->post("{$host}:{$port}/api/sessions/{$session}/restart");
+                $restartRes = self::client()->post("{$baseUrl}/api/sessions/{$session}/restart");
+
+                if (!$restartRes->successful()) {
+                    Log::warning("WAHA auto-restart '{$session}' gagal (HTTP {$restartRes->status()}).");
+                }
             }
 
             return false;
-        } catch (\Exception $e) {
+        } catch (Throwable $e) {
+            Log::warning("WAHA cek sesi '{$session}' gagal koneksi: " . $e->getMessage());
             return false;
         }
     }
 
     /**
-     * Eksekusi pengiriman HTTP langsung ke API WAHA (dipanggil oleh SendWhatsAppJob)
+     * Hasil: 'sent' | 'retry' | 'failed' (permanen, tidak perlu diulang)
      */
-    public static function sendDirect(string $phone, string $message): bool
+    public static function deliver(string $phone, string $message): string
     {
         $chatId = self::formatChatId($phone);
         if (!$chatId) {
-            return true;
+            Log::warning("WhatsAppService melewati nomor tidak valid: '{$phone}'.");
+            return 'failed';
         }
 
         if (!self::ensureSessionWorking()) {
-            return false;
+            return 'retry';
         }
 
-        $host    = rtrim(config('services.wa_gateway.host', 'http://localhost'), '/');
-        $port    = config('services.wa_gateway.port', '3000');
-        $session = config('services.wa_gateway.session', 'balmon-fleet');
+        $baseUrl = self::baseUrl();
+        $session = self::session();
 
         try {
-            $response = self::client(10)->post("{$host}:{$port}/api/sendText", [
+            $response = self::client()->post("{$baseUrl}/api/sendText", [
                 'session' => $session,
                 'chatId'  => $chatId,
                 'text'    => $message,
             ]);
 
             if ($response->successful()) {
-                return true;
+                return 'sent';
             }
 
             Log::warning("WhatsAppService gagal kirim ke {$chatId} (HTTP {$response->status()}): " . $response->body());
-            return false;
-        } catch (\Exception $e) {
+
+            // Kesalahan autentikasi/otorisasi API Key tidak akan pulih lewat retry otomatis
+            if (in_array($response->status(), [401, 403], true)) {
+                return 'failed';
+            }
+
+            return 'retry';
+        } catch (Throwable $e) {
             Log::error("WhatsAppService Exception ({$chatId}): " . $e->getMessage());
-            return false;
+            return 'retry';
         }
+    }
+
+    /**
+     * Wrapper kompatibilitas lama
+     */
+    public static function sendDirect(string $phone, string $message): bool
+    {
+        return self::deliver($phone, $message) === 'sent';
     }
 }

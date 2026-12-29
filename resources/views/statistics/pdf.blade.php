@@ -12,6 +12,7 @@
         th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; }
         th { background-color: #f1f5f9; font-weight: bold; }
         .text-center { text-align: center; }
+        .badge-inactive { font-size: 8px; color: #64748b; font-weight: normal; }
         .page-break { page-break-before: always; }
     </style>
 </head>
@@ -139,7 +140,12 @@
             @foreach($employeeStats['table'] as $i => $row)
                 <tr>
                     <td class="text-center">{{ $i + 1 }}</td>
-                    <td>{{ $row['name'] }}</td>
+                    <td>
+                        {{ $row['name'] }}
+                        @if(!($row['is_active'] ?? true))
+                            <span class="badge-inactive">(Nonaktif)</span>
+                        @endif
+                    </td>
                     <td>{{ $row['department'] ?? '-' }}</td>
                     <td>{{ $row['jabatan'] }}</td>
                     <td class="text-center">{{ $row['as_requester'] }}</td>

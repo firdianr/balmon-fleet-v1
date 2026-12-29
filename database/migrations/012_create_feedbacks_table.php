@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('feedbacks', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
             $table->string('category', 30)->default('suggestion'); // bug, suggestion, ui_ux, praise
             $table->unsignedTinyInteger('rating'); // 1 - 5
             $table->string('subject', 150)->nullable();

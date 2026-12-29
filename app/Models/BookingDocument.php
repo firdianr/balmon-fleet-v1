@@ -22,10 +22,14 @@ class BookingDocument extends Model
         'finalized_at',
     ];
 
-    protected $casts = [
-        'signers_snapshot' => 'array',
-        'finalized_at'     => 'datetime',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'file_size'        => 'integer',
+            'signers_snapshot' => 'array',
+            'finalized_at'     => 'datetime',
+        ];
+    }
 
     public function booking(): BelongsTo
     {

@@ -48,3 +48,18 @@ function something()
 {
     // ..
 }
+
+function fakeSignature(): string
+{
+    $image = imagecreatetruecolor(120, 40);
+    $bg = imagecolorallocate($image, 255, 255, 255);
+    $ink = imagecolorallocate($image, 0, 0, 128);
+    imagefill($image, 0, 0, $bg);
+    imageline($image, 10, 30, 110, 10, $ink);
+
+    ob_start();
+    imagepng($image);
+    $pngData = ob_get_clean();
+
+    return 'data:image/png;base64,' . base64_encode($pngData);
+}

@@ -41,11 +41,8 @@ class DocumentArchiveService
             ->where('document_type', $documentType)
             ->first();
 
-        if ($existingDoc && $existingDoc->file_path && Storage::disk('local')->exists($existingDoc->file_path)) {
-            Storage::disk('local')->delete($existingDoc->file_path);
-        }
-
-        $uuid = $existingDoc ? $existingDoc->uuid : (string) Str::uuid();
+        $oldFilePath = $existingDoc?->file_path;
+        $uuid        = $existingDoc ? $existingDoc->uuid : (string) Str::uuid();
         $finalizedAt = now();
 
         // Kumpulkan snapshot penanda tangan untuk dokumen ini
@@ -84,29 +81,47 @@ class DocumentArchiveService
         $sha256Hash = hash('sha256', $rawPdf);
         $fileSize   = strlen($rawPdf);
 
-        // 2. Enkripsi biner PDF dengan AES-256-CBC + HMAC-SHA256 bawaan Laravel
+        // 2. Enkripsi biner PDF dengan cipher aplikasi + HMAC-SHA256
         $encryptedPdf = Crypt::encrypt($rawPdf);
 
-        // 3. Simpan ke private storage (storage/app/private/documents/...)
-        $filePath = 'documents/' . now()->format('Y/m') . '/' . $documentType . '_' . $booking->letter_slug . '_' . $uuid . '.pdf.enc';
-        Storage::disk('local')->put($filePath, $encryptedPdf);
+        // 3. Simpan ke file BARU terlebih dahulu (jangan hapus arsip lama sebelum berhasil)
+        $safeSlug = Str::limit($booking->letter_slug, 40, '');
+        $filePath = 'documents/' . now()->format('Y/m') . '/' . $documentType . '_' . $safeSlug . '_' . $uuid . '.pdf.enc';
 
-        // 4. Catat metadata & hash ke tabel booking_documents
-        return BookingDocument::updateOrCreate(
-            [
-                'booking_id'    => $booking->id,
-                'document_type' => $documentType,
-            ],
-            [
-                'uuid'              => $uuid,
-                'file_path'         => $filePath,
-                'sha256_hash'       => $sha256Hash,
-                'encryption_cipher' => 'AES-256-CBC',
-                'file_size'         => $fileSize,
-                'signers_snapshot'  => $signersSnapshot,
-                'finalized_at'      => $finalizedAt,
-            ]
-        );
+        if (!Storage::disk('local')->put($filePath, $encryptedPdf)) {
+            throw new \RuntimeException("Gagal menyimpan berkas arsip terenkripsi ke penyimpanan privat ({$filePath}).");
+        }
+
+        // 4. Perbarui metadata di DB; hapus file baru jika simpan DB gagal
+        try {
+            $document = BookingDocument::updateOrCreate(
+                [
+                    'booking_id'    => $booking->id,
+                    'document_type' => $documentType,
+                ],
+                [
+                    'uuid'              => $uuid,
+                    'file_path'         => $filePath,
+                    'sha256_hash'       => $sha256Hash,
+                    'encryption_cipher' => config('app.cipher', 'AES-256-CBC'),
+                    'file_size'         => $fileSize,
+                    'signers_snapshot'  => $signersSnapshot,
+                    'finalized_at'      => $finalizedAt,
+                ]
+            );
+        } catch (\Throwable $e) {
+            if (Storage::disk('local')->exists($filePath)) {
+                Storage::disk('local')->delete($filePath);
+            }
+            throw $e;
+        }
+
+        // 5. Arsip lama baru aman dihapus setelah metadata DB sukses diperbarui
+        if ($oldFilePath && $oldFilePath !== $filePath && Storage::disk('local')->exists($oldFilePath)) {
+            Storage::disk('local')->delete($oldFilePath);
+        }
+
+        return $document;
     }
 
     /**
@@ -119,6 +134,9 @@ class DocumentArchiveService
         }
 
         $encryptedContent = Storage::disk('local')->get($document->file_path);
+        if ($encryptedContent === null) {
+            throw new \RuntimeException('Gagal membaca berkas dokumen terenkripsi dari penyimpanan privat.');
+        }
         $decryptedPdf     = Crypt::decrypt($encryptedContent);
 
         // Validasi integritas matematis SHA-256

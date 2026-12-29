@@ -21,14 +21,20 @@ use Illuminate\Support\Facades\Route;
 | Public & Redirect Routes
 |--------------------------------------------------------------------------
 */
-Route::get('/', fn () => redirect()->route('login'));
+Route::redirect('/', '/login');
 Route::redirect('/register', '/login');
 Route::redirect('/forgot-password', '/login');
 Route::redirect('/reset-password', '/login');
 
 // Verifikasi Publik Keaslian Dokumen Elektronik & Hash SHA-256
-Route::get('/verify-document/{uuid}', [DocumentVerificationController::class, 'show'])->name('documents.verify');
-Route::post('/verify-document/{uuid}/check-file', [DocumentVerificationController::class, 'checkUploadedFile'])->name('documents.verify.check_file');
+Route::get('/verify-document/{uuid}', [DocumentVerificationController::class, 'show'])
+    ->whereUuid('uuid')
+    ->middleware('throttle:30,1')
+    ->name('documents.verify');
+Route::post('/verify-document/{uuid}/check-file', [DocumentVerificationController::class, 'checkUploadedFile'])
+    ->whereUuid('uuid')
+    ->middleware('throttle:10,1')
+    ->name('documents.verify.check_file');
 
 /*
 |--------------------------------------------------------------------------
@@ -45,15 +51,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/drivers/calendar', [DriverCalendarController::class, 'index'])->name('drivers.calendar');
 
     // CRUD & Approval Ketidakhadiran Driver
-    Route::post('/drivers/attendance', [DriverCalendarController::class, 'storeAttendance'])->name('drivers.attendance.store');
-    Route::put('/drivers/attendance/{id}', [DriverCalendarController::class, 'updateAttendance'])->name('drivers.attendance.update');
-    Route::patch('/drivers/attendance/{id}/approve', [DriverCalendarController::class, 'approveAttendance'])->name('drivers.attendance.approve');
-    Route::delete('/drivers/attendance/{id}', [DriverCalendarController::class, 'destroyAttendance'])->name('drivers.attendance.destroy');
+    Route::middleware('role:driver,admin_lap,admin_app')->group(function () {
+        Route::post('/drivers/attendance', [DriverCalendarController::class, 'storeAttendance'])->name('drivers.attendance.store');
+        Route::put('/drivers/attendance/{id}', [DriverCalendarController::class, 'updateAttendance'])->whereNumber('id')->name('drivers.attendance.update');
+        Route::delete('/drivers/attendance/{id}', [DriverCalendarController::class, 'destroyAttendance'])->whereNumber('id')->name('drivers.attendance.destroy');
+    });
+
+    Route::patch('/drivers/attendance/{id}/approve', [DriverCalendarController::class, 'approveAttendance'])
+        ->middleware('role:admin_app,admin_lap')
+        ->whereNumber('id')
+        ->name('drivers.attendance.approve');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::get('/users/{user}/photo', [ProfileController::class, 'showPhoto'])->name('users.photo');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    // Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
     // ------------------------------------------------------------------
     // Daftar Kendaraan (Read-Only untuk Semua User Termasuk Driver & Pegawai)
@@ -78,7 +90,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('bookings')->name('bookings.')->group(function () {
         Route::get('/', [BookingController::class, 'index'])->name('index');
         Route::get('/create', [BookingController::class, 'create'])->name('create');
-        Route::post('/parse-document', [BookingController::class, 'parseDocument'])->name('parse_document');
+        Route::post('/parse-document', [BookingController::class, 'parseDocument'])
+            ->middleware('throttle:15,1')
+            ->name('parse_document');
         Route::post('/', [BookingController::class, 'store'])->name('store');
 
         // === ROUTE BARU: LANJUTAN DARI DRAFT ===
@@ -109,7 +123,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // ------------------------------------------------------------------
     // API Pencarian Autocomplete
     // ------------------------------------------------------------------
-    Route::prefix('api/search')->name('api.search.')->group(function () {
+    Route::middleware('throttle:60,1')->prefix('api/search')->name('api.search.')->group(function () {
         Route::get('/bookings', [SearchController::class, 'bookings'])->name('bookings');
         Route::get('/draft-bookings', [SearchController::class, 'draftBookings'])->name('draft_bookings');
         Route::get('/vehicles', [SearchController::class, 'vehicles'])->name('vehicles');
@@ -171,7 +185,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     /*
     |--------------------------------------------------------------------------
-    | Fitur Spesifik: DRIVER, ADMIN LAPANGAN, & ADMIN APP
+    | Fitur Spesifik: DRIVER, ADMIN LAPANGAN, ADMIN APP, & PEGAWAI (PEMOHON)
     |--------------------------------------------------------------------------
     */
     Route::middleware(['role:driver,admin_lap,admin_app,pegawai'])->prefix('bookings/{booking:letter_slug}')->name('bookings.')->group(function () {
@@ -198,7 +212,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/', [FeedbackController::class, 'store'])->name('store');
         Route::put('/{feedback}', [FeedbackController::class, 'update'])->name('update');
         Route::get('/{feedback}/screenshot', [FeedbackController::class, 'screenshot'])->name('screenshot');
-        Route::patch('/{feedback}/reply', [FeedbackController::class, 'reply'])->name('reply');
+        Route::patch('/{feedback}/reply', [FeedbackController::class, 'reply'])
+            ->middleware('role:admin_app')
+            ->name('reply');
         Route::delete('/{feedback}', [FeedbackController::class, 'destroy'])->name('destroy');
     });
 

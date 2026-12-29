@@ -3,6 +3,8 @@
 namespace App\Mail;
 
 use App\Models\Booking;
+use App\Models\BookingDocument;
+use App\Services\DocumentArchiveService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,40 +14,34 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class BookingCompletedMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    /**
-     * Maksimal percobaan kirim sebelum dilewati ke failed_jobs agar tidak menyumbat queue
-     */
     public int $tries = 2;
-
-    /**
-     * Jeda waktu (detik) sebelum mencoba ulang jika terjadi gangguan jaringan sementara
-     */
     public int $backoff = 10;
-
-    /**
-     * Hapus job otomatis jika data booking sudah dihapus dari database
-     */
     public bool $deleteWhenMissingModels = true;
 
     public Booking $booking;
     public string $recipientName;
 
-    /**
-     * Create a new message instance.
-     */
+    private const REQUIRED_RELATIONS = [
+        'user', 'vehicle', 'driver', 'allocator', 'approver',
+        'returnChecker', 'returnApprover', 'log', 'signatures.user',
+        'startChecklist', 'endChecklist',
+    ];
+
     public function __construct(Booking $booking, string $recipientName)
     {
-        $this->booking = $booking->loadMissing([
-            'user', 'vehicle', 'driver', 'allocator', 'approver', 
-            'returnChecker', 'returnApprover', 'log', 'signatures.user', 
-            'startChecklist', 'endChecklist'
-        ]);
+        $this->booking = $booking;
         $this->recipientName = $recipientName;
+    }
+
+    private function ensureBookingRelations(): void
+    {
+        $this->booking->loadMissing(self::REQUIRED_RELATIONS);
     }
 
     public function envelope(): Envelope
@@ -57,6 +53,9 @@ class BookingCompletedMail extends Mailable implements ShouldQueue
 
     public function content(): Content
     {
+        // Wajib dipanggil di sini karena SerializesModels membuang relasi saat diserialisasi ke queue
+        $this->ensureBookingRelations();
+
         return new Content(
             view: 'emails.booking-completed',
         );
@@ -64,9 +63,10 @@ class BookingCompletedMail extends Mailable implements ShouldQueue
 
     public function attachments(): array
     {
-        $attachments = [];
+        $this->ensureBookingRelations();
+
         $booking = $this->booking;
-        $slug = $booking->letter_slug;
+        $slug    = $booking->letter_slug;
 
         $docMap = [
             'formulir_peminjaman'   => "1_Formulir_Permohonan_{$slug}.pdf",
@@ -75,15 +75,24 @@ class BookingCompletedMail extends Mailable implements ShouldQueue
             'bast_pengembalian'     => "4_BAST_Pengembalian_{$slug}.pdf",
         ];
 
+        $archivedDocs = BookingDocument::where('booking_id', $booking->id)
+            ->get()
+            ->keyBy('document_type');
+
+        $attachments = [];
+
         foreach ($docMap as $docType => $filename) {
-            $archived = \App\Models\BookingDocument::where('booking_id', $booking->id)
-                ->where('document_type', $docType)
-                ->first();
+            $archived = $archivedDocs->get($docType);
 
             if ($archived) {
-                $pdfBytes = \App\Services\DocumentArchiveService::getVerifiedDecryptedPdf($archived);
+                $pdfBytes = DocumentArchiveService::getVerifiedDecryptedPdf($archived);
             } else {
-                $viewName = \App\Services\DocumentArchiveService::getViewName($docType);
+                Log::warning('Lampiran BookingCompletedMail menggunakan fallback render PDF tanpa arsip.', [
+                    'booking_id'    => $booking->id,
+                    'document_type' => $docType,
+                ]);
+
+                $viewName = DocumentArchiveService::getViewName($docType);
                 $pdfBytes = Pdf::loadView($viewName, ['booking' => $booking, 'auditMeta' => null])
                     ->setPaper('a4', 'portrait')
                     ->output();
@@ -96,11 +105,12 @@ class BookingCompletedMail extends Mailable implements ShouldQueue
         return $attachments;
     }
 
-    /**
-     * Tangani kegagalan permanen tanpa menghentikan worker
-     */
-    public function failed(\Throwable $exception): void
+    public function failed(Throwable $exception): void
     {
-        Log::error("Antrean BookingCompletedMail gagal permanen untuk surat {$this->booking->letter_number}: " . $exception->getMessage());
+        Log::error('Antrean BookingCompletedMail gagal permanen.', [
+            'booking_id'    => $this->booking->id,
+            'letter_number' => $this->booking->letter_number,
+            'error'         => $exception->getMessage(),
+        ]);
     }
 }

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class BookingSignature extends Model
@@ -22,9 +23,12 @@ class BookingSignature extends Model
         'user_agent',
     ];
 
-    protected $casts = [
-        'signed_at' => 'datetime',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'signed_at' => 'datetime',
+        ];
+    }
 
     public function booking(): BelongsTo
     {
@@ -50,8 +54,12 @@ class BookingSignature extends Model
             return 'data:image/png;base64,' . base64_encode($binary);
         }
 
-        // Fallback kompatibilitas jika masih ada file lama di disk public
         if (Storage::disk('public')->exists($this->signature_path)) {
+            Log::warning('Tanda tangan masih dibaca dari disk public.', [
+                'booking_signature_id' => $this->id,
+                'path'                 => $this->signature_path,
+            ]);
+
             $binary = Storage::disk('public')->get($this->signature_path);
             return 'data:image/png;base64,' . base64_encode($binary);
         }

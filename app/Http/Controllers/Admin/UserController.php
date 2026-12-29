@@ -3,48 +3,62 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Concerns\HasUserValidationRules;
+use App\Http\Requests\Admin\StoreUserRequest;
+use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\User;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Throwable;
 
 class UserController extends Controller
 {
+    use HasUserValidationRules;
+
     /**
-     * Daftar pesan validasi berbahasa Indonesia untuk setiap kolom import Excel/CSV.
+     * Pesan validasi berbahasa Indonesia untuk import Excel/CSV (melengkapi trait bersama).
      */
     private function importRowValidationMessages(): array
     {
-        return [
-            'name.required'       => 'Nama wajib diisi.',
-            'name.string'         => 'Format nama tidak valid.',
-            'name.max'            => 'Nama maksimal 255 karakter.',
-            'nip.string'          => 'Format NIP tidak valid.',
-            'nip.max'             => 'NIP maksimal 20 digit.',
-            'nip.unique'          => 'NIP sudah terdaftar pada akun lain.',
-            'email.required'      => 'Alamat email wajib diisi.',
-            'email.email'         => 'Format alamat email tidak valid.',
-            'email.max'           => 'Alamat email maksimal 255 karakter.',
-            'email.unique'        => 'Alamat email sudah terdaftar pada akun lain.',
-            'password.required'   => 'Password wajib diisi.',
-            'password.string'     => 'Format password tidak valid.',
-            'password.min'        => 'Password minimal 8 karakter.',
-            'role.required'       => 'Role wajib diisi.',
-            'role.in'             => 'Role tidak valid (gunakan: pegawai, driver, approver, admin_lap, atau admin_app).',
-            'phone.string'        => 'Format nomor HP tidak valid.',
-            'phone.max'           => 'Nomor HP maksimal 20 digit.',
-            'pangkat.string'      => 'Format pangkat tidak valid.',
-            'pangkat.max'         => 'Pangkat maksimal 100 karakter.',
-            'jabatan.string'      => 'Format jabatan tidak valid.',
-            'jabatan.max'         => 'Jabatan maksimal 100 karakter.',
-            'department.string'   => 'Format unit kerja tidak valid.',
-            'department.max'      => 'Unit kerja maksimal 200 karakter.',
-        ];
+        return array_merge($this->userValidationMessages(), [
+            'name.string'       => 'Format nama tidak valid.',
+            'name.max'          => 'Nama maksimal 255 karakter.',
+            'nip.string'        => 'Format NIP tidak valid.',
+            'nip.max'           => 'NIP maksimal 20 digit.',
+            'email.max'         => 'Alamat email maksimal 255 karakter.',
+            'password.string'   => 'Format password tidak valid.',
+            'role.in'           => 'Role tidak valid (gunakan: pegawai, driver, approver, admin_lap, atau admin_app).',
+            'phone.string'      => 'Format nomor HP tidak valid.',
+            'phone.max'         => 'Nomor HP maksimal 20 digit.',
+            'pangkat.string'    => 'Format pangkat tidak valid.',
+            'pangkat.max'       => 'Pangkat maksimal 100 karakter.',
+            'jabatan.string'    => 'Format jabatan tidak valid.',
+            'jabatan.max'       => 'Jabatan maksimal 100 karakter.',
+            'department.string' => 'Format unit kerja tidak valid.',
+            'department.max'    => 'Unit kerja maksimal 200 karakter.',
+        ]);
+    }
+
+    /**
+     * Aturan validasi per baris import Excel/CSV dari trait bersama.
+     */
+    private function importRowValidationRules(?int $ignoreUserId, bool $requirePassword): array
+    {
+        return Arr::except(
+            $this->userBaseRules(
+                ignoreUserId: $ignoreUserId,
+                requirePassword: $requirePassword,
+                roleRequired: true
+            ),
+            ['profile_photo', 'remove_photo', 'is_active']
+        );
     }
 
     public function index()
@@ -78,38 +92,28 @@ class UserController extends Controller
         return view('admin.users.create');
     }
 
-    public function store(Request $request)
+    public function store(StoreUserRequest $request)
     {
-        $validated = $request->validate([
-            'name'          => 'required|string|max:255',
-            'nip'           => 'nullable|string|max:20|unique:users,nip',
-            'email'         => 'required|string|email|max:255|unique:users,email',
-            'password'      => 'required|string|min:8',
-            'role'          => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
-            'is_active'     => 'nullable|boolean',
-            'phone'         => 'nullable|string|max:20',
-            'pangkat'       => 'nullable|string|max:100',
-            'jabatan'       => 'nullable|string|max:100',
-            'department'    => 'nullable|string|max:200',
-            'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
-        ], [
-            'nip.unique'          => 'NIP yang Anda masukkan sudah terdaftar pada akun lain.',
-            'email.unique'        => 'Alamat Email Dinas yang Anda masukkan sudah terdaftar.',
-            'email.required'      => 'Alamat Email Dinas wajib diisi.',
-            'role.required'       => 'Role / Hak Akses wajib dipilih.',
-            'profile_photo.image' => 'Berkas foto profil harus berupa gambar.',
-            'profile_photo.mimes' => 'Format foto profil harus JPG, JPEG, PNG, atau WEBP.',
-            'profile_photo.max'   => 'Ukuran foto profil maksimal 2 MB.',
-        ]);
+        $validated = $request->validated();
+        unset($validated['profile_photo'], $validated['remove_photo']);
 
         $validated['password']  = Hash::make($validated['password']);
         $validated['is_active'] = $request->boolean('is_active', true);
 
+        $photoPath = null;
         if ($request->hasFile('profile_photo')) {
-            $validated['profile_photo'] = $request->file('profile_photo')->store('profile-photos', 'local');
+            $photoPath                  = $request->file('profile_photo')->store('profile-photos', 'local');
+            $validated['profile_photo'] = $photoPath;
         }
 
-        User::create($validated);
+        try {
+            User::create($validated);
+        } catch (Throwable $e) {
+            if ($photoPath && Storage::disk('local')->exists($photoPath)) {
+                Storage::disk('local')->delete($photoPath);
+            }
+            throw $e;
+        }
 
         return redirect()->route('admin_app.users.index')->with('success', 'Akun Pegawai berhasil ditambahkan.');
     }
@@ -119,83 +123,54 @@ class UserController extends Controller
         return view('admin.users.edit', compact('user'));
     }
 
-    public function update(Request $request, User $user)
+    public function update(UpdateUserRequest $request, User $user)
     {
-        $isSelf = $request->user()->id === $user->id;
-
-        if ($isSelf && $request->filled('role') && $request->role !== $user->role) {
-            return back()
-                ->withErrors(['role' => 'Anda tidak dapat mengubah Role / Hak Akses akun Anda sendiri.'])
-                ->withInput();
-        }
-
-        if ($isSelf && $request->has('is_active') && ! $request->boolean('is_active')) {
-            return back()
-                ->withErrors(['is_active' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.'])
-                ->withInput();
-        }
-
-        $validated = $request->validate([
-            'name'          => 'required|string|max:255',
-            'nip'           => 'nullable|string|max:20|unique:users,nip,' . $user->id,
-            'email'         => 'required|string|email|max:255|unique:users,email,' . $user->id,
-            'role'          => ($isSelf ? 'nullable' : 'required') . '|in:admin_app,admin_lap,pegawai,approver,driver',
-            'is_active'     => 'nullable|boolean',
-            'password'      => 'nullable|string|min:8',
-            'phone'         => 'nullable|string|max:20',
-            'pangkat'       => 'nullable|string|max:100',
-            'jabatan'       => 'nullable|string|max:100',
-            'department'    => 'nullable|string|max:200',
-            'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
-        ], [
-            'role.in'             => 'Role / Hak Akses yang dipilih tidak valid.',
-            'nip.unique'          => 'NIP yang Anda masukkan sudah terdaftar pada akun lain.',
-            'email.unique'        => 'Alamat Email Dinas yang Anda masukkan sudah terdaftar.',
-            'email.required'      => 'Alamat Email Dinas wajib diisi.',
-            'role.required'       => 'Role / Hak Akses wajib dipilih.',
-            'profile_photo.image' => 'Berkas foto profil harus berupa gambar.',
-            'profile_photo.mimes' => 'Format foto profil harus JPG, JPEG, PNG, atau WEBP.',
-            'profile_photo.max'   => 'Ukuran foto profil maksimal 2 MB.',
-        ]);
+        $isSelf    = (int) $request->user()->id === (int) $user->id;
+        $validated = $request->validated();
+        unset($validated['profile_photo'], $validated['remove_photo']);
 
         if ($isSelf) {
             $validated['role']      = $user->role;
             $validated['is_active'] = true;
         } else {
-            $validated['is_active'] = $request->boolean('is_active', (bool) $user->is_active);
+            $validated['is_active'] = $request->has('is_active') && $request->input('is_active') !== null
+                ? $request->boolean('is_active')
+                : (bool) $user->is_active;
         }
 
         $plainPassword = null;
         if ($request->filled('password')) {
-            $plainPassword = $request->password;
+            $plainPassword         = $request->input('password');
             $validated['password'] = Hash::make($plainPassword);
         } else {
             unset($validated['password']);
         }
 
-        // Hapus foto lama jika dicentang "Hapus Foto"
-        if ($request->boolean('remove_photo') && $user->profile_photo) {
-            Storage::disk('local')->delete($user->profile_photo);
-            $validated['profile_photo'] = null;
-        }
+        // Simpan $oldPhoto & $newPhoto lebih dulu sebelum menyentuh storage
+        $oldPhoto        = $user->profile_photo;
+        $newPhoto        = null;
+        $shouldDeleteOld = false;
 
-        // Unggah foto profil baru ke disk 'local' (private)
         if ($request->hasFile('profile_photo')) {
-            if ($user->profile_photo) {
-                Storage::disk('local')->delete($user->profile_photo);
-            }
-            $validated['profile_photo'] = $request->file('profile_photo')->store('profile-photos', 'local');
+            $newPhoto                   = $request->file('profile_photo')->store('profile-photos', 'local');
+            $validated['profile_photo'] = $newPhoto;
+            $shouldDeleteOld            = (bool) $oldPhoto;
+        } elseif ($request->boolean('remove_photo') && $oldPhoto) {
+            $validated['profile_photo'] = null;
+            $shouldDeleteOld            = true;
         }
 
-        // Simpan nomor lama & isi atribut baru ke model untuk mengecek perubahan
         $oldPhone = $user->phone;
         $user->fill($validated);
 
-        // Daftar kolom pemicu notifikasi WhatsApp
-        $triggerFields = ['password', 'email', 'role', 'is_active', 'phone', 'nip', 'jabatan', 'pangkat'];
-        $hasImportantChange = $user->isDirty($triggerFields);
+        // Abaikan perubahan format semata (mis. 08... di DB vs 628... hasil normalisasi)
+        $phoneChanged = $user->isDirty('phone')
+            && $this->normalizePhone($oldPhone) !== $this->normalizePhone($user->phone);
 
-        // Susun rincian perubahan sebelum disimpan (saat isDirty masih aktif)
+        // Catatan: name & department hanya ikut tercantum jika ada perubahan pada $triggerFields atau $phoneChanged
+        $triggerFields      = ['password', 'email', 'role', 'is_active', 'nip', 'jabatan', 'pangkat'];
+        $hasImportantChange = $user->isDirty($triggerFields) || $phoneChanged;
+
         $changes = [];
         if ($user->isDirty('name'))       $changes[] = "• *Nama:* {$user->name}";
         if ($user->isDirty('nip'))        $changes[] = "• *NIP:* " . ($user->nip ?: '-');
@@ -205,29 +180,37 @@ class UserController extends Controller
         if ($user->isDirty('pangkat'))    $changes[] = "• *Pangkat/Gol:* " . ($user->pangkat ?: '-');
         if ($user->isDirty('jabatan'))    $changes[] = "• *Jabatan:* " . ($user->jabatan ?: '-');
         if ($user->isDirty('department')) $changes[] = "• *Unit Kerja:* " . ($user->department ?: '-');
-        if ($user->isDirty('phone'))      $changes[] = "• *No. WhatsApp:* " . ($user->phone ?: '-');
-        if ($plainPassword !== null)      $changes[] = "• *Password Baru:* Telah direset oleh Admin (hubungi Admin jika Anda belum menerima kredensial baru).";
+        if ($phoneChanged)                $changes[] = "• *No. WhatsApp:* " . ($user->phone ?: '-');
+        if ($plainPassword !== null)      $changes[] = "• *Password:* Direset oleh Admin (hubungi Admin untuk kredensial sementara).";
 
-        $phoneChanged = $user->isDirty('phone');
+        try {
+            $user->save();
+        } catch (Throwable $e) {
+            if ($newPhoto && Storage::disk('local')->exists($newPhoto)) {
+                Storage::disk('local')->delete($newPhoto);
+            }
+            throw $e;
+        }
 
-        $user->save();
+        if ($shouldDeleteOld && $oldPhoto && Storage::disk('local')->exists($oldPhoto)) {
+            Storage::disk('local')->delete($oldPhoto);
+        }
 
-        // Kirim WA hanya jika ada perubahan penting & bukan sedang mengedit akun sendiri
+        // Bungkus pengiriman WA dengan try/catch (tanpa password plaintext)
         if ($hasImportantChange && !$isSelf) {
-            $adminName = $request->user()->name;
-            $adminPhone = $request->user()->phone;
+            $adminName  = $request->user()->name;
             $detailText = implode("\n", $changes);
 
             if (!empty($user->phone)) {
                 $message = "Halo *{$user->name}*,\n\n"
                     . "Data akun Anda pada sistem *Peminjaman Kendaraan Dinas (BALMON-FLEET)* telah diperbarui oleh Admin (*{$adminName}*).\n\n"
                     . "*Rincian Perubahan:*\n{$detailText}\n\n"
-                    . ($plainPassword ? "_Demi keamanan, segera ganti password Anda setelah berhasil login._\n" : "")
-                    . "Jika Anda tidak merasa meminta perubahan ini, segera hubungi Admin (*{$adminName}* - {$adminPhone}).";
+                    . ($plainPassword ? "_Demi keamanan, segera ganti password Anda setelah berhasil login._\n" : '')
+                    . "Jika Anda tidak merasa meminta perubahan ini, segera hubungi Admin.";
 
                 try {
                     WhatsAppService::sendMessage($user->phone, $message);
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     Log::warning('Gagal mengirim WA pembaruan akun ke nomor baru.', [
                         'user_id' => $user->id,
                         'error'   => $e->getMessage(),
@@ -235,15 +218,15 @@ class UserController extends Controller
                 }
             }
 
-            if ($phoneChanged && !empty($oldPhone) && $oldPhone !== $user->phone) {
+            if ($phoneChanged && !empty($oldPhone)) {
                 $alertOldPhone = "Halo *{$user->name}*,\n\n"
-                    . "Nomor WhatsApp yang terhubung dengan akun *Peminjaman Kendaraan Dinas (BALMON-FLEET)* Anda baru saja diubah oleh Admin (*{$adminName}*) ke nomor baru.\n"
-                    . "Jika ini bukan permintaan Anda, segera hubungi Admin (*{$adminName}* - {$adminPhone}).";
+                    . "Nomor WhatsApp pada akun *BALMON-FLEET* Anda baru saja diubah oleh Admin (*{$adminName}*).\n"
+                    . "Jika ini bukan permintaan Anda, segera hubungi Admin.";
 
                 try {
                     WhatsAppService::sendMessage($oldPhone, $alertOldPhone);
-                } catch (\Throwable $e) {
-                    Log::warning('Gagal mengirim WA peringatan perubahan nomor ke nomor lama.', [
+                } catch (Throwable $e) {
+                    Log::warning('Gagal mengirim WA peringatan ke nomor lama.', [
                         'user_id' => $user->id,
                         'error'   => $e->getMessage(),
                     ]);
@@ -262,13 +245,17 @@ class UserController extends Controller
             return back()->withErrors(['error' => 'Anda tidak bisa menghapus akun sendiri!']);
         }
 
-        if ($user->profile_photo) {
-            Storage::disk('local')->delete($user->profile_photo);
-        }
+        $photoPath = $user->profile_photo;
+        $userName  = $user->name;
 
         $user->delete();
 
-        return redirect()->route('admin_app.users.index')->with('success', 'Akun pegawai ' . $user->name . ' berhasil dihapus.');
+        if ($photoPath && Storage::disk('local')->exists($photoPath)) {
+            Storage::disk('local')->delete($photoPath);
+        }
+
+        return redirect()->route('admin_app.users.index')
+            ->with('success', "Akun pegawai {$userName} berhasil dihapus.");
     }
 
     public function downloadImportTemplate()
@@ -377,11 +364,11 @@ class UserController extends Controller
         foreach ($rows as $row) {
             $rowNumber++;
 
-            if (count(array_filter($row, fn($v) => trim((string) $v) !== '')) === 0) {
+            if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
                 continue;
             }
 
-            $getValue = fn(string $key) => isset($headerMap[$key]) && isset($row[$headerMap[$key]])
+            $getValue = fn (string $key) => isset($headerMap[$key]) && isset($row[$headerMap[$key]])
                 ? trim((string) $row[$headerMap[$key]])
                 : '';
 
@@ -395,11 +382,8 @@ class UserController extends Controller
             $jabatan    = $getValue('jabatan');
             $department = $getValue('department');
 
-            $nip   = preg_replace('/[^0-9]/', '', $rawNip);
-            $phone = preg_replace('/[^0-9]/', '', $rawPhone);
-            if ($phone !== '' && str_starts_with($phone, '0')) {
-                $phone = '62' . substr($phone, 1);
-            }
+            $nip   = $this->normalizeNip($rawNip) ?? '';
+            $phone = $this->normalizePhone($rawPhone) ?? '';
 
             $baseItem = [
                 'row_number'    => $rowNumber,
@@ -415,7 +399,7 @@ class UserController extends Controller
                 'department'    => $department,
             ];
 
-            // 1. Cek notasi ilmiah Excel (E+)
+            // 1. Cek notasi ilmiah Excel (E+) sebelum normalisasi dipakai
             if (preg_match('/e\+/i', $rawNip) || preg_match('/e\+/i', $rawPhone)) {
                 $previewRows[] = $baseItem + [
                     'selected'      => false,
@@ -445,7 +429,7 @@ class UserController extends Controller
 
             // 3. Cek apakah akun sudah terdaftar di database
             $existingUser = User::where('email', $email)
-                ->when($nip !== '', fn($q) => $q->orWhere('nip', $nip))
+                ->when($nip !== '', fn ($q) => $q->orWhere('nip', $nip))
                 ->first();
 
             if ($existingUser) {
@@ -466,17 +450,7 @@ class UserController extends Controller
                         'pangkat'    => $pangkat ?: null,
                         'jabatan'    => $jabatan ?: null,
                         'department' => $department ?: null,
-                    ], [
-                        'name'       => 'required|string|max:255',
-                        'nip'        => 'nullable|string|max:20|unique:users,nip,' . $existingUser->id,
-                        'email'      => 'required|email|max:255|unique:users,email,' . $existingUser->id,
-                        'password'   => 'nullable|string|min:8',
-                        'role'       => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
-                        'phone'      => 'nullable|string|max:20',
-                        'pangkat'    => 'nullable|string|max:100',
-                        'jabatan'    => 'nullable|string|max:100',
-                        'department' => 'nullable|string|max:200',
-                    ], $this->importRowValidationMessages());
+                    ], $this->importRowValidationRules($existingUser->id, false), $this->importRowValidationMessages());
 
                     if ($rowValidator->fails()) {
                         $previewRows[] = $baseItem + [
@@ -505,17 +479,7 @@ class UserController extends Controller
                     'pangkat'    => $pangkat ?: null,
                     'jabatan'    => $jabatan ?: null,
                     'department' => $department ?: null,
-                ], [
-                    'name'       => 'required|string|max:255',
-                    'nip'        => 'nullable|string|max:20|unique:users,nip',
-                    'email'      => 'required|email|max:255|unique:users,email',
-                    'password'   => 'required|string|min:8',
-                    'role'       => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
-                    'phone'      => 'nullable|string|max:20',
-                    'pangkat'    => 'nullable|string|max:100',
-                    'jabatan'    => 'nullable|string|max:100',
-                    'department' => 'nullable|string|max:200',
-                ], $this->importRowValidationMessages());
+                ], $this->importRowValidationRules(null, true), $this->importRowValidationMessages());
 
                 if ($rowValidator->fails()) {
                     $previewRows[] = $baseItem + [
@@ -583,21 +547,17 @@ class UserController extends Controller
 
                 $rowNumber  = (int) ($item['row_number'] ?? 0);
                 $name       = trim((string) ($item['name'] ?? ''));
-                $nip        = preg_replace('/[^0-9]/', '', (string) ($item['nip'] ?? ''));
+                $nip        = $this->normalizeNip($item['nip'] ?? '') ?? '';
                 $email      = strtolower(trim((string) ($item['email'] ?? '')));
                 $rawPass    = trim((string) ($item['password'] ?? ''));
                 $role       = strtolower(trim((string) ($item['role'] ?? 'pegawai'))) ?: 'pegawai';
-                $phone      = preg_replace('/[^0-9]/', '', (string) ($item['phone'] ?? ''));
+                $phone      = $this->normalizePhone($item['phone'] ?? '') ?? '';
                 $pangkat    = trim((string) ($item['pangkat'] ?? ''));
                 $jabatan    = trim((string) ($item['jabatan'] ?? ''));
                 $department = trim((string) ($item['department'] ?? ''));
 
-                if ($phone !== '' && str_starts_with($phone, '0')) {
-                    $phone = '62' . substr($phone, 1);
-                }
-
                 $existingUser = User::where('email', $email)
-                    ->when($nip !== '', fn($q) => $q->orWhere('nip', $nip))
+                    ->when($nip !== '', fn ($q) => $q->orWhere('nip', $nip))
                     ->first();
 
                 if ($existingUser) {
@@ -616,17 +576,7 @@ class UserController extends Controller
                         'pangkat'    => $pangkat ?: null,
                         'jabatan'    => $jabatan ?: null,
                         'department' => $department ?: null,
-                    ], [
-                        'name'       => 'required|string|max:255',
-                        'nip'        => 'nullable|string|max:20|unique:users,nip,' . $existingUser->id,
-                        'email'      => 'required|email|max:255|unique:users,email,' . $existingUser->id,
-                        'password'   => 'nullable|string|min:8',
-                        'role'       => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
-                        'phone'      => 'nullable|string|max:20',
-                        'pangkat'    => 'nullable|string|max:100',
-                        'jabatan'    => 'nullable|string|max:100',
-                        'department' => 'nullable|string|max:200',
-                    ], $this->importRowValidationMessages());
+                    ], $this->importRowValidationRules($existingUser->id, false), $this->importRowValidationMessages());
 
                     if ($validator->fails()) {
                         $rowErrors[] = "Baris {$rowNumber} ({$email}): " . implode(', ', $validator->errors()->all());
@@ -666,17 +616,7 @@ class UserController extends Controller
                         'pangkat'    => $pangkat ?: null,
                         'jabatan'    => $jabatan ?: null,
                         'department' => $department ?: null,
-                    ], [
-                        'name'       => 'required|string|max:255',
-                        'nip'        => 'nullable|string|max:20|unique:users,nip',
-                        'email'      => 'required|email|max:255|unique:users,email',
-                        'password'   => 'required|string|min:8',
-                        'role'       => 'required|in:admin_app,admin_lap,pegawai,approver,driver',
-                        'phone'      => 'nullable|string|max:20',
-                        'pangkat'    => 'nullable|string|max:100',
-                        'jabatan'    => 'nullable|string|max:100',
-                        'department' => 'nullable|string|max:200',
-                    ], $this->importRowValidationMessages());
+                    ], $this->importRowValidationRules(null, true), $this->importRowValidationMessages());
 
                     if ($validator->fails()) {
                         $rowErrors[] = "Baris {$rowNumber} ({$email}): " . implode(', ', $validator->errors()->all());

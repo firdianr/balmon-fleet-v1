@@ -3,13 +3,14 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Booking;
-use App\Models\Vehicle;
-use App\Http\Requests;
 use App\Http\Requests\StoreVehicleRequest;
 use App\Http\Requests\UpdateVehicleRequest;
+use App\Models\Booking;
+use App\Models\Vehicle;
 use App\Services\WhatsAppService;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class VehicleController extends Controller
 {
@@ -36,14 +37,22 @@ class VehicleController extends Controller
     {
         // Mengambil data yang sudah lolos validasi dari StoreVehicleRequest
         $validated = $request->validated();
+        unset($validated['photo'], $validated['remove_photo']);
 
-        // Handle Upload Foto Armada
+        $photoPath = null;
         if ($request->hasFile('photo')) {
-            $validated['photo'] = $request->file('photo')->store('vehicles', 'public');
+            $photoPath          = $request->file('photo')->store('vehicles', 'public');
+            $validated['photo'] = $photoPath;
         }
 
-        // Simpan ke database
-        Vehicle::create($validated);
+        try {
+            Vehicle::create($validated);
+        } catch (Throwable $e) {
+            if ($photoPath && Storage::disk('public')->exists($photoPath)) {
+                Storage::disk('public')->delete($photoPath);
+            }
+            throw $e;
+        }
 
         return redirect()->route('admin_app.vehicles.index')
             ->with('success', 'Armada kendaraan baru berhasil ditambahkan.');
@@ -56,95 +65,90 @@ class VehicleController extends Controller
 
     public function update(UpdateVehicleRequest $request, Vehicle $vehicle)
     {
-        // 1. Ambil data yang sudah tervalidasi dari UpdateVehicleRequest
         $validated = $request->validated();
+        unset($validated['photo'], $validated['remove_photo']);
 
-        // 2. Cek apakah ada perubahan status menjadi 'maintenance'
-        $isChangingToMaintenance = isset($validated['status']) 
-            && $validated['status'] === 'maintenance' 
-            && $vehicle->status !== 'maintenance';
+        $oldStatus            = $vehicle->status;
+        $oldPhoto             = $vehicle->photo;
+        $newPhoto             = null;
+        $shouldDeleteOldPhoto = false;
 
-        $affectedBookingsCount = 0;
+        if ($request->hasFile('photo')) {
+            $newPhoto             = $request->file('photo')->store('vehicles', 'public');
+            $validated['photo']   = $newPhoto;
+            $shouldDeleteOldPhoto = (bool) $oldPhoto;
+        } elseif ($request->boolean('remove_photo') && $oldPhoto) {
+            $validated['photo']   = null;
+            $shouldDeleteOldPhoto = true;
+        }
 
-        if ($isChangingToMaintenance) {
-            // Cari booking berstatus 'approved' yang belum berangkat (start_date >= hari ini)
-            $affectedBookings = Booking::where('vehicle_id', $vehicle->id)
-                ->where('status', 'approved')
-                ->where('start_date', '>=', now()->startOfDay())
+        // Simpan ke DB terlebih dahulu sebelum menghapus foto lama / mengirim WA
+        try {
+            $vehicle->update($validated);
+        } catch (Throwable $e) {
+            if ($newPhoto && Storage::disk('public')->exists($newPhoto)) {
+                Storage::disk('public')->delete($newPhoto);
+            }
+            throw $e;
+        }
+
+        if ($shouldDeleteOldPhoto && $oldPhoto && Storage::disk('public')->exists($oldPhoto)) {
+            Storage::disk('public')->delete($oldPhoto);
+        }
+
+        // Kirim notifikasi WA SETELAH data kendaraan berhasil diperbarui
+        if ($oldStatus !== 'maintenance' && $vehicle->status === 'maintenance') {
+            $affectedBookings = Booking::with(['user', 'driver'])
+                ->where('vehicle_id', $vehicle->id)
+                ->whereIn('status', ['waiting', 'approved', 'trip_started', 'on_trip', 'trip_completed'])
+                ->where('end_date', '>=', now())
                 ->get();
 
-            $affectedBookingsCount = $affectedBookings->count();
-
-            // Informasikan via WhatsApp ke Pemohon & Anggota Tim yang terdampak
             foreach ($affectedBookings as $booking) {
-                $oldVehicleInfo = $vehicle->model . ' (' . $vehicle->plate_number . ')';
+                $phones = array_values(array_filter(array_unique([
+                    $booking->user?->phone,
+                    $booking->driver?->phone,
+                ])));
 
-                // 📩 A. WhatsApp ke Pemohon Utama
-                if (!empty($booking->user?->phone)) {
-                    $msgApplicant = "⚠️ *PEMBERITAHUAN PERUBAHAN STATUS ARMADA*\n\n"
-                        . "Mohon Maaf Bapak/Ibu *" . $booking->user->name . "*,\n"
-                        . "Kami menginformasikan bahwa armada *" . $oldVehicleInfo . "* yang telah disetujui untuk perjalanan dinas Anda ke *" . $booking->destination . "* pada tanggal *" . $booking->start_date->format('d/m/Y') . "* saat ini masuk masa *PEMELIHARAAN (MAINTENANCE)*.\n\n"
-                        . "Silakan koordinasi dengan Admin untuk dialihkan ke armada pengganti.";
-
-                    WhatsAppService::sendMessage($booking->user->phone, $msgApplicant);
+                if (empty($phones)) {
+                    continue;
                 }
 
-                // 📩 B. WhatsApp ke Anggota Tim (via NIP)
-                if (!empty($booking->participants)) {
-                    $nips = [];
-                    foreach ($booking->participants as $participant) {
-                        if (preg_match('/NIP:\s*([0-9]+)/i', $participant, $matches)) {
-                            $nips[] = $matches[1];
-                        }
-                    }
+                $message = "⚠️ *PEMBERITAHUAN PERAWATAN ARMADA*\n\n"
+                    . "Kendaraan *{$vehicle->brand} {$vehicle->model} ({$vehicle->plate_number})* "
+                    . "baru saja diubah ke status *MAINTENANCE*.\n"
+                    . "Terkait permohonan: *{$booking->letter_number}*\n"
+                    . "Mohon koordinasi dengan Admin Lapangan untuk penjadwalan ulang/penggantian unit.";
 
-                    // UNCOMMENT LOGIK INI JIKA SUDAH SIAP KIRIM BULK MESSAGE KE ANGGOTA
-                    // if (!empty($nips)) {
-                    //     $memberPhones = User::whereIn('nip', $nips)->pluck('phone')->filter()->toArray();
-                    //     if (!empty($memberPhones)) {
-                    //         $msgMember = "⚠️ *PEMBERITAHUAN PERUBAHAN ARMADA*\n\n"
-                    //             . "Armada *" . $oldVehicleInfo . "* untuk perjalanan dinas ke *" . $booking->destination . "* pada tanggal *" . $booking->start_date->format('d/m/Y') . "* saat ini masuk masa pemeliharaan (maintenance). Silakan hubungi Admin/Pemohon untuk info lebih lanjut.";
-                    //         WhatsAppService::sendBulkMessage($memberPhones, $msgMember);
-                    //     }
-                    // }
+                try {
+                    WhatsAppService::sendBulkMessage($phones, $message);
+                } catch (Throwable $e) {
+                    Log::warning('Gagal mengirim WA pemberitahuan maintenance kendaraan.', [
+                        'vehicle_id' => $vehicle->id,
+                        'booking_id' => $booking->id,
+                        'error'      => $e->getMessage(),
+                    ]);
                 }
             }
         }
 
-        // 3. Olah Foto jika ada unggahan baru
-        if ($request->hasFile('photo')) {
-            if ($vehicle->photo && Storage::disk('public')->exists($vehicle->photo)) {
-                Storage::disk('public')->delete($vehicle->photo);
-            }
-            $validated['photo'] = $request->file('photo')->store('vehicles', 'public');
-        }
-
-        // 4. Update Data Kendaraan di Database
-        $vehicle->update($validated);
-
-        // 5. Redirection & Flash Messages
-        $baseMessage = 'Data armada kendaraan ' . $vehicle->plate_number . ' berhasil diperbarui!';
-
-        if ($affectedBookingsCount > 0) {
-            $warningMessage = $baseMessage . " Terdapat {$affectedBookingsCount} peminjaman 'approved' yang terdampak dan notifikasi peringatan telah dikirim via WhatsApp.";
-            
-            return redirect()->route('admin_app.vehicles.index')
-                ->with('warning', $warningMessage);
-        }
-
-        return redirect()->route('admin_app.vehicles.index')
-            ->with('success', $baseMessage);
+        return redirect()
+            ->route('admin_app.vehicles.index')
+            ->with('success', 'Data armada kendaraan berhasil diperbarui.');
     }
 
     public function destroy(Vehicle $vehicle)
     {
-        if ($vehicle->photo && Storage::disk('public')->exists($vehicle->photo)) {
-            Storage::disk('public')->delete($vehicle->photo);
-        }
+        $photoPath   = $vehicle->photo;
+        $plateNumber = $vehicle->plate_number;
 
         $vehicle->delete();
 
+        if ($photoPath && Storage::disk('public')->exists($photoPath)) {
+            Storage::disk('public')->delete($photoPath);
+        }
+
         return redirect()->route('admin_app.vehicles.index')
-        ->with('success', 'Armada kendaraan ' . $vehicle->plate_number . ' berhasil dihapus.');
+            ->with('success', 'Armada kendaraan ' . $plateNumber . ' berhasil dihapus.');
     }
 }

@@ -37,14 +37,16 @@ return [
 
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
-        'model'   => env('GEMINI_MODEL', 'gemini-flash-latest'),
+        'model'   => env('GEMINI_MODEL') ?: 'gemini-flash-latest',
+        'timeout' => (int) (env('GEMINI_TIMEOUT') ?: 30),
     ],
 
     'wa_gateway' => [
-        'host'    => env('WA_GATEWAY_HOST', 'http://localhost'),
-        'port'    => env('WA_GATEWAY_PORT', '3000'),
-        'session' => env('WA_GATEWAY_SESSION', 'balmon-fleet'),
+        'host'    => env('WA_GATEWAY_HOST') ?: 'http://localhost',
+        'port'    => env('WA_GATEWAY_PORT') ?: '3000',
+        'session' => env('WA_GATEWAY_SESSION') ?: 'default',
         'api_key' => env('WA_GATEWAY_API_KEY'),
+        'timeout' => (int) (env('WA_GATEWAY_TIMEOUT') ?: 30),
     ],
 
 ];

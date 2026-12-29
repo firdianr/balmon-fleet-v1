@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class VehicleLog extends Model
 {
@@ -28,19 +32,25 @@ class VehicleLog extends Model
         'admin_verification_notes',
     ];
 
-    protected $casts = [
-        'condition_notes'  => 'array',
-        'condition_photos' => 'array',
-    ];
-
     protected function casts(): array
     {
         return [
-            'checked_out_at' => 'datetime',
-            'checked_in_at' => 'datetime',
-            'start_km' => 'integer',
-            'end_km' => 'integer',
+            'checked_out_at'       => 'datetime',
+            'checked_in_at'        => 'datetime',
+            'start_km'             => 'integer',
+            'end_km'               => 'integer',
+            'distance_traveled'    => 'integer',
+            'condition_notes'      => 'array',
+            'condition_photos'     => 'array',
+            'is_verified_by_admin' => 'boolean',
         ];
+    }
+
+    protected function serializeDate(DateTimeInterface $date): string
+    {
+        return Carbon::instance($date)
+            ->setTimezone(config('app.timezone'))
+            ->toIso8601String();
     }
 
     public function booking(): BelongsTo
@@ -53,26 +63,29 @@ class VehicleLog extends Model
         return $this->belongsTo(Vehicle::class, 'vehicle_id');
     }
 
-    // Accessor kalkulasi jarak tempuh otomatis
-    public function getDistanceTraveledAttribute(): ?int
+    // Accessor kalkulasi jarak tempuh otomatis (fallback ke kolom DB bila KM tidak diisi)
+    public function getDistanceTraveledAttribute(?int $value): ?int
     {
-        if ($this->start_km !== null && $this->end_km !== null) {
-            return $this->end_km - $this->start_km;
+        if ($this->start_km !== null &&$this->end_km !== null) {
+            return $this->end_km >=$this->start_km
+                ? $this->end_km -$this->start_km
+                : null;
         }
-        return null;
+
+        return $value;
     }
 
-    public function checklists()
+    public function checklists(): HasMany
     {
         return $this->hasMany(TripChecklist::class, 'vehicle_log_id');
     }
 
-    public function startChecklist()
+    public function startChecklist(): HasOne
     {
         return $this->hasOne(TripChecklist::class, 'vehicle_log_id')->where('type', 'start');
     }
 
-    public function endChecklist()
+    public function endChecklist(): HasOne
     {
         return $this->hasOne(TripChecklist::class, 'vehicle_log_id')->where('type', 'end');
     }

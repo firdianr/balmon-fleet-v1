@@ -25,7 +25,7 @@ it('menyimpan feedback beserta screenshot privat dan memvalidasi error bag feedb
             'category'   => 'bug',
             'subject'    => 'Kendala Filter Kalender',
             'message'    => 'Dropdown bulan tidak langsung memuat jadwal terbaru.',
-            'page_url'   => '/calendar',
+            'page_url' => url('/calendar'),
             'screenshot' => UploadedFile::fake()->image('bug.png', 640, 480),
         ])
         ->assertRedirect()

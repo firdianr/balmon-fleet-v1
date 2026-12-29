@@ -349,7 +349,14 @@
                         <tbody class="divide-y divide-gray-100">
                             @forelse($employeeStats['table'] as $row)
                                 <tr class="hover:bg-gray-50">
-                                    <td class="px-4 py-3 font-bold text-gray-900 whitespace-nowrap">{{ $row['name'] }}</td>
+                                    <td class="px-4 py-3 font-bold text-gray-900 whitespace-nowrap">
+                                        {{ $row['name'] }}
+                                        @if(!($row['is_active'] ?? true))
+                                            <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold rounded bg-gray-100 text-gray-500 border border-gray-200">
+                                                Nonaktif
+                                            </span>
+                                        @endif
+                                    </td>
                                     <td class="px-4 py-3 text-gray-600 max-w-xs">{{ $row['department'] }}</td>
                                     <td class="px-4 py-3 text-gray-600">{{ $row['jabatan'] }}</td>
                                     <td class="px-4 py-3 text-center font-semibold text-indigo-600">{{ $row['as_requester'] }}</td>
@@ -473,8 +480,9 @@
                 charts: {},
 
                 wrapLabel(text, maxLen = 34) {
-                    if (!text || text.length <= maxLen) return text;
-                    const words = text.split(' ');
+                    const str = String(text ?? '');
+                    if (!str || str.length <= maxLen) return str;
+                    const words = str.split(' ');
                     const lines = [];
                     let current = '';
                     for (const w of words) {
@@ -521,7 +529,11 @@
                                     { label: 'Total Hari Pakai', data: payload.vehicle.charts.usage_days, backgroundColor: '#93c5fd', borderRadius: 6 }
                                 ]
                             },
-                            options: { responsive: true, maintainAspectRatio: false }
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                            }
                         });
                     }
 
@@ -553,7 +565,11 @@
                                     { label: 'Hari Dinas', data: payload.driver.charts.driver_days, backgroundColor: '#10b981', borderRadius: 6 }
                                 ]
                             },
-                            options: { responsive: true, maintainAspectRatio: false }
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                            }
                         });
                     }
 
@@ -571,7 +587,10 @@
                             options: {
                                 responsive: true,
                                 maintainAspectRatio: false,
-                                scales: { x: { stacked: true }, y: { stacked: true } }
+                                scales: {
+                                    x: { stacked: true },
+                                    y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }
+                                }
                             }
                         });
                     }
@@ -612,7 +631,11 @@
                                     { label: 'Batal/Ditolak', data: payload.employee.charts.monthly_canceled, borderColor: '#ef4444', tension: 0.3 }
                                 ]
                             },
-                            options: { responsive: true, maintainAspectRatio: false }
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                            }
                         });
                     }
 
@@ -630,7 +653,10 @@
                                 indexAxis: 'y',
                                 responsive: true,
                                 maintainAspectRatio: false,
-                                scales: { x: { stacked: true }, y: { stacked: true } }
+                                scales: {
+                                    x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+                                    y: { stacked: true }
+                                }
                             }
                         });
                     }

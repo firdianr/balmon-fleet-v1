@@ -9,62 +9,91 @@ use Carbon\Carbon;
 
 class DriverStatisticsService
 {
-    public function getStats(Carbon $startDate, Carbon $endDate, ?array $teamUserIds = null): array
-    {
+    public function getStats(
+        Carbon $startDate,
+        Carbon $endDate,
+        ?array $teamUserIds = null
+    ): array {
+        $rangeStart = $startDate->copy()->startOfDay();
+        $rangeEnd   = $endDate->copy()->endOfDay();
+
         $drivers = User::where('role', 'driver')
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
 
         $driverIds = $drivers->pluck('id');
-        $validStatuses = ['approved', 'trip_started', 'on_trip', 'trip_completed', 'returned', 'checked', 'completed'];
 
-        $bookings = Booking::with(['log', 'startChecklist', 'endChecklist'])
-            ->whereIn('driver_id', $driverIds)
-            ->whereIn('status', $validStatuses)
-            ->whereBetween('start_date', [$startDate, $endDate])
-            ->get();
+        $validStatuses = [
+            'approved',
+            'trip_started',
+            'on_trip',
+            'trip_completed',
+            'returned',
+            'checked',
+            'completed',
+        ];
 
+        $bookings = $driverIds->isEmpty()
+            ? collect()
+            : Booking::with(['log', 'startChecklist', 'endChecklist'])
+                ->whereIn('driver_id', $driverIds)
+                ->whereIn('status', $validStatuses)
+                ->whereBetween('start_date', [$rangeStart, $rangeEnd])
+                ->get();
+
+        // Filter berdasarkan Tim/Departemen (Pemohon atau Anggota Tim) jika dipilih
         if ($teamUserIds !== null) {
-            $bookings = $bookings->filter(function (Booking $b) use ($teamUserIds) {
-                if (in_array((int) $b->user_id, $teamUserIds, true)) {
+            $normalizedTeamIds = array_map('intval', $teamUserIds);
+
+            $bookings = $bookings->filter(function (Booking $b) use ($normalizedTeamIds) {
+                if (in_array((int) $b->user_id, $normalizedTeamIds, true)) {
                     return true;
                 }
+
                 if (is_array($b->participants)) {
-                    foreach ($b->participants as $pid) {
-                        if (in_array((int) $pid, $teamUserIds, true)) {
+                    foreach (array_unique(array_map('intval', $b->participants)) as $pid) {
+                        if (in_array($pid, $normalizedTeamIds, true)) {
                             return true;
                         }
                     }
                 }
+
                 return false;
             })->values();
         }
 
-        $attendances = DriverAttendance::whereIn('user_id', $driverIds)
-            ->where('process_status', 'approved')
-            ->where(function ($q) use ($startDate, $endDate) {
-                $q->whereBetween('start_date', [$startDate, $endDate])
-                  ->orWhereBetween('end_date', [$startDate, $endDate]);
-            })
-            ->get();
+        // Kondisi overlap penuh agar absensi yang melampaui awal & akhir periode tetap tertangkap
+        $attendances = $driverIds->isEmpty()
+            ? collect()
+            : DriverAttendance::whereIn('user_id', $driverIds)
+                ->where('process_status', 'approved')
+                ->where('start_date', '<=', $rangeEnd)
+                ->where('end_date', '>=', $rangeStart)
+                ->get();
 
-        $periodDays = max(1, $startDate->copy()->startOfDay()->diffInDays($endDate->copy()->endOfDay()) + 1);
+        $periodDays = max(1, (int) $rangeStart->copy()->startOfDay()->diffInDays($rangeEnd->copy()->startOfDay()) + 1);
 
-        $perDriver = $drivers->map(function (User $driver) use ($bookings, $attendances, $startDate, $endDate, $periodDays) {
+        $perDriver = $drivers->map(function (User $driver) use ($bookings, $attendances, $rangeStart, $rangeEnd, $periodDays) {
             $dBookings = $bookings->where('driver_id', $driver->id);
             $tripCount = $dBookings->count();
 
-            $dutyDays = 0;
-            $onTimeCount = 0;
-            $loggedCount = 0;
+            $dutyDays               = 0;
+            $onTimeCount            = 0;
+            $loggedCount            = 0;
             $completeChecklistCount = 0;
 
             foreach ($dBookings as $b) {
-                $bStart = Carbon::parse($b->start_date);
-                $bEnd   = Carbon::parse($b->end_date);
-                $dutyDays += max(1, $bStart->copy()->startOfDay()->diffInDays($bEnd->copy()->startOfDay()) + 1);
+                $bStart      = Carbon::parse($b->start_date);
+                $bEnd        = Carbon::parse($b->end_date);
+                $clampedFrom = $bStart->copy()->max($rangeStart)->startOfDay();
+                $clampedTo   = $bEnd->copy()->min($rangeEnd)->startOfDay();
 
+                if ($clampedTo->gte($clampedFrom)) {
+                    $dutyDays += (int) $clampedFrom->diffInDays($clampedTo) + 1;
+                }
+
+                // Evaluasi ketepatan waktu pengembalian (checked_in_at <= end_date)
                 if ($b->log && $b->log->checked_in_at) {
                     $loggedCount++;
                     if (Carbon::parse($b->log->checked_in_at)->lte($bEnd)) {
@@ -72,12 +101,14 @@ class DriverStatisticsService
                     }
                 }
 
+                // Evaluasi kelengkapan checklist awal & akhir
                 if ($b->startChecklist && $b->endChecklist) {
                     $completeChecklistCount++;
                 }
             }
 
-            $dAttendances = $attendances->where('user_id', $driver->id);
+            // Hitung hari ketidakhadiran per kategori (cuti, sakit, izin, service, non_active)
+            $dAttendances  = $attendances->where('user_id', $driver->id);
             $absenceByType = [
                 'cuti'       => 0,
                 'sakit'      => 0,
@@ -87,11 +118,13 @@ class DriverStatisticsService
             ];
 
             foreach ($dAttendances as $att) {
-                $overlapStart = Carbon::parse($att->start_date)->max($startDate)->startOfDay();
-                $overlapEnd   = Carbon::parse($att->end_date)->min($endDate)->startOfDay();
+                $overlapStart = Carbon::parse($att->start_date)->max($rangeStart)->startOfDay();
+                $overlapEnd   = Carbon::parse($att->end_date)->min($rangeEnd)->startOfDay();
+
                 if ($overlapEnd->gte($overlapStart)) {
-                    $days = $overlapStart->diffInDays($overlapEnd) + 1;
+                    $days      = (int) $overlapStart->diffInDays($overlapEnd) + 1;
                     $statusKey = $att->status;
+
                     if (isset($absenceByType[$statusKey])) {
                         $absenceByType[$statusKey] += $days;
                     }
@@ -99,8 +132,8 @@ class DriverStatisticsService
             }
 
             $totalAbsenceDays = array_sum($absenceByType);
-            $onTimeRate = $loggedCount > 0 ? round(($onTimeCount / $loggedCount) * 100, 1) : 100;
-            $checklistRate = $tripCount > 0 ? round(($completeChecklistCount / $tripCount) * 100, 1) : 100;
+            $onTimeRate       = $loggedCount > 0 ? round(($onTimeCount / $loggedCount) * 100, 1) : 100;
+            $checklistRate    = $tripCount > 0 ? round(($completeChecklistCount / $tripCount) * 100, 1) : 100;
             $availabilityRate = max(0, round((($periodDays - min($periodDays, $totalAbsenceDays)) / $periodDays) * 100, 1));
 
             return [

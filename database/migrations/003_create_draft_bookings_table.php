@@ -10,11 +10,11 @@ return new class extends Migration
     {
         Schema::create('draft_bookings', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
-            
+            $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
+
             // Tipe & Alokasi Armada/Driver
-            $table->enum('vehicle_type', ['operational', 'monitoring']);
-            $table->enum('drivetrain', ['2wd', '4wd'])->default('2wd');
+            $table->string('vehicle_type', 20)->comment('operational, monitoring');
+            $table->string('drivetrain', 10)->default('2wd')->comment('2wd, 4wd');
             $table->foreignId('vehicle_id')->nullable()->constrained('vehicles')->nullOnDelete();
             $table->foreignId('driver_id')->nullable()->constrained('users')->nullOnDelete();
             
@@ -24,12 +24,14 @@ return new class extends Migration
             
             // Status Layer 1
             // draft: diajukan pegawai | approved: disetujui admin lap | rejected: ditolak | converted: sudah di-upload surat tugas & masuk ke booking resmi
-            $table->enum('status', ['draft', 'approved', 'rejected', 'converted'])->default('draft');
+            $table->string('status', 20)->default('draft')->comment('draft, approved, rejected, converted');
             $table->text('admin_note')->nullable();
             $table->foreignId('reviewed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('reviewed_at')->nullable();
-            
+
             $table->timestamps();
+
+            $table->index(['status', 'start_date', 'end_date'], 'idx_draft_bookings_schedule');
         });
     }
 
